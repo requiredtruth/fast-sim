@@ -58,6 +58,7 @@ typedef struct {
     float speed_mul, go_wait, blocked_s, honk_s, honk_cd, rev_s, repick_s;
     bool light_hold, flee_init;
     float yield_free_s;
+    float pass_offset,pass_until;int pass_lead;bool pass_active,pass_warned;
     Vector3 tgt_last, tgt_vel;
     uint64_t drive_tick, tgt_tick;
     bool test_ctl;
@@ -1063,6 +1064,27 @@ static float seg_gap_to(const Seg *s, int n, Vector3 p, float lat_thr_base, floa
     return best;
 }
 
+// Test the entire proposed passing corridor for stationary objects, moving
+// traffic and pedestrians. Oncoming traffic always takes precedence.
+static bool pass_clear(int ci,int lead,Vector3 dir,float side,float length){
+    Car *c=&cars[ci];Vector3 l=left_h(dir);float hw=half_w(c);
+    Vector3 start=Vector3Add(c->pos,Vector3Scale(l,side));
+    for(int j=0;j<MAX_CARS;j++)if(j!=ci&&j!=lead&&cars[j].used){
+        Car *o=&cars[j];Vector3 d=Vector3Subtract(o->pos,start);
+        float along=dot2(d,dir),lat=fabsf(dot2(d,l));Vector3 of=norm2(car_fwd(o));
+        float co=fabsf(dot2(of,dir)),si=sqrtf(fmaxf(0,1-co*co));
+        float ow=half_w(o)*co+half_l(o)*si;
+        float oncoming=dot2(o->vel,dir)<-1?fminf(60,-dot2(o->vel,dir)*4):0;
+        if(along>-half_l(c)-half_l(o)-3&&along<length+half_l(o)+oncoming&&lat<hw+ow+.65f)return false;
+    }
+    for(float t=0;t<=length;t+=2){
+        Vector3 q=Vector3Add(start,Vector3Scale(dir,t));
+        if(is_water(q.x,q.z)||!on_road(q.x,q.z))return false;
+        if(ped_at(q,hw+.5f,c->driver)>=0){int pi=ped_at(q,hw+.5f,c->driver);if(peds[pi].state!=PS_IN_CAR&&peds[pi].state!=PS_DEAD)return false;}
+        Vector3 a=q;a.y=ground_y(q.x,q.z);
+        if(world_push(&a,hw+.15f,1.8f))return false;
+    }return true;
+}
 static bool ai_lane_drive(int ci, float dt, int mode, Vector3 goal, float v_goal, bool reckless)
 {
     Car *c = &cars[ci];
@@ -1186,6 +1208,25 @@ static bool ai_lane_drive(int ci, float dt, int mode, Vector3 goal, float v_goal
         float gap = dist - hl - (ohl * co + ohw * si);
         if (gap < lead_gap) { lead_gap = gap; lead_v = fmaxf(ovel, 0); lead = j; lead_lat = lat; }
     }
+    bool passing=false;
+    if(!reckless&&mode==0&&ns>0&&!light_stop){
+        if(x->pass_active){
+            int j=x->pass_lead;
+            if(j<0||j>=MAX_CARS||!cars[j].used||dot2(Vector3Subtract(cars[j].pos,c->pos),ld)<-half_l(c)-half_l(&cars[j])-3){x->pass_active=false;x->pass_offset=0;x->pass_warned=false;}
+            else if(game_s>x->pass_until){x->pass_active=false;x->pass_offset=0;}
+        }
+        if(!x->pass_active&&lead>=0&&lead_gap<24&&lead_v<2.5f&&(x->blocked_s>.75f||lead_gap>5)&&dot2(fwd,ld)>.85f){
+            float side=lead_lat>.3f?-3.7f:3.7f;
+            float span=fmaxf(16,lead_gap+half_l(c)*2+half_l(&cars[lead])*2+8);
+            if(!pass_clear(ci,lead,ld,side-lat_err,span))side=-side;
+            if(pass_clear(ci,lead,ld,side-lat_err,span)){x->pass_active=true;x->pass_lead=lead;x->pass_offset=side;x->pass_until=game_s+18;x->honk_s=0;}
+        }
+        if(x->pass_active){
+            passing=pass_clear(ci,x->pass_lead,ld,x->pass_offset-lat_err,12);
+            if(passing){v0=fminf(v0,5.8f);if(lead==x->pass_lead)lead=-1;}
+            else{ob[no++]=(Obst){2.0f,0,1.0f};v0=fminf(v0,1.0f);}
+        }
+    }
     if (lead >= 0 && !reckless) {
         ob[no++] = (Obst){ fmaxf(lead_gap, 0.05f), lead_v, 2.0f };
         blocked_by_car = true;
@@ -1230,6 +1271,7 @@ static bool ai_lane_drive(int ci, float dt, int mode, Vector3 goal, float v_goal
     // pure pursuit on the lane centreline
     float ldist = reckless ? clampf(3.0f + 0.3f * v, 4.0f, 12) : clampf(3.5f + 0.55f * v, 4.5f, 18);
     Vector3 tp = seg_point(segs, ns, ldist);
+    if(x->pass_active&&!reckless)tp=Vector3Add(tp,Vector3Scale(left_h(segs[0].d),x->pass_offset));
     if (reckless && lead >= 0 && lead_gap < 30 && lead_v < fmaxf(v - 1.5f, 5)) {
         // sirens: go round slow traffic, a lane's width to the side the car isn't on
         float side = lead_lat > 0.3f ? -1 : lead_lat < -0.3f ? 1 : (ci & 1 ? 1 : -1);
@@ -1245,11 +1287,9 @@ static bool ai_lane_drive(int ci, float dt, int mode, Vector3 goal, float v_goal
     bool waiting = light_stop || ped_stop;
     if (blocked_by_car && v < 0.6f && !waiting) {
         x->blocked_s += dt;
-        if (x->blocked_s > 2 && lead >= 0 && (cars[lead].driver == PLAYER || cars[lead].ai == AI_NONE || cars[lead].ai == AI_PARKED) && x->honk_cd <= 0) {
-            x->honk_s = 0.5f; x->honk_cd = 3;
-        }
+        if(x->blocked_s>2&&lead>=0&&!x->pass_warned&&!x->pass_active&&x->honk_cd<=0){x->honk_s=.18f;x->honk_cd=25;x->pass_warned=true;}
         if (x->blocked_s > 7) x->yield_free_s = 4;
-    } else x->blocked_s = fmaxf(0, x->blocked_s - dt * 2);
+    } else {x->blocked_s = fmaxf(0, x->blocked_s - dt * 2);if(v>3&&!x->pass_active)x->pass_warned=false;}
     if (x->yield_free_s > 0) x->yield_free_s -= dt;
     if (v < 0.5f && (c->throttle > 0.3f || reckless) && !waiting && !blocked_by_car) c->stuck_s += dt;
     else if (v > 2) c->stuck_s = 0;

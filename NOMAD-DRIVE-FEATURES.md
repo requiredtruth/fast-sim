@@ -59,3 +59,6 @@ Never remove existing features without express permission. Keep the compressed p
 
 ## v2.6.11 implementation update
 - Demo performs initial cargo organization, repeated scavenging trips, faster clear-path jogging, and timed campfire cooking with actual recipe ingredients. Physical cookware, coffee preparation, refrigeration, and complete interior appliances are still pending.
+
+## v2.6.12 implementation update
+Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serialized configurations, not proof of spawnability; variants and base records counted separately). Existing equivalents plus 111 additional item definitions and two new cultivable crops. All new objects can be collected and placed using existing systems; only spray paint and existing-effect items have full gameplay behavior in this pass. New roof ladder/access and vehicle-local roof placement. Still outstanding: complete exact item-by-item functional parity, electrical appliances, towing, treasure locks, camera, all body-panel sockets and fully traversable living compartments.

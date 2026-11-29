@@ -475,6 +475,10 @@ static void build_car(int id, CarSpec s)
             mb_box(&m,V3(-W+.10f,floor+.35f,bz0+2.10f),V3(-.12f,floor+.52f,bz1-.10f),rgba(0xd9d3be,0));
             mb_box(&m,V3(.50f,floor,bz0+2.15f),V3(W-.10f,floor+.86f,bz1-.10f),rgba(0x9b7955,0));
             mb_box(&m,V3(.48f,floor+.86f,bz0+2.13f),V3(W-.08f,floor+.92f,bz1-.08f),rgba(0xddd2b8,0));
+            // Rear-side ladder, roof perimeter rack and detailed trim.
+            for(int k=0;k<2;k++){float z=bz0+.38f+k*.38f;mb_box(&m,V3(W+.075f,.28f,z-.022f),V3(W+.13f,s.roof+.46f,z+.022f),rgba(0x9da9a8,0));}
+            for(int k=0;k<9;k++){float y=.42f+k*.25f;mb_box(&m,V3(W+.075f,y,bz0+.36f),V3(W+.16f,y+.043f,bz0+.78f),rgba(0xa9b1b1,0));}
+            for(int side=-1;side<=1;side+=2)mb_box(&m,V3(side*(W-.13f)-.023f,s.roof+.43f,bz0+.12f),V3(side*(W-.13f)+.023f,s.roof+.55f,bz1-.12f),rgba(0x747d7c,0));
             // Exterior trim, roof vents, utility hatches, and contrasting interior details.
             mb_box(&m,V3(-.37f,s.roof+.35f,bz0+1.0f),V3(.37f,s.roof+.43f,bz0+1.72f),rgba(0x666d69,0));
             mb_box(&m,V3(-.29f,s.roof+.43f,bz0+1.08f),V3(.29f,s.roof+.49f,bz0+1.64f),rgba(0xb6c3bc,0));
@@ -1560,7 +1564,20 @@ static Mesh garden_tool(int k)
     return mb_upload(&m);
 }
 
-extern Mesh furniture_mesh[14];
+extern Mesh furniture_mesh[14],nomad_mesh[12];
+static Mesh nomad_object(int id){
+    MB m={0};RGBA metal=rgba(0x909c9c,0),dark=rgba(0x323b3c,0),cream=rgba(0xe6dfca,0),wood=rgba(0x987252,0),leaf=rgba(0x589459,0),blue=rgba(0x244d78,0);
+    if(id==0||id==2||id==4){float h=id==0?.11f:id==2?.24f:.35f,r=id==0?.054f:id==2?.11f:.19f;mb_cyl(&m,V3(0,0,0),V3(0,h,0),r*.82f,r,20,id==0?cream:metal,dark,true);mb_box(&m,V3(r,.035f,-.025f),V3(r+.045f,h*.8f,.025f),dark);}
+    else if(id==1){mb_cyl(&m,V3(0,0,0),V3(0,.038f,0),.14f,.17f,24,dark,metal,true);mb_box(&m,V3(.12f,.02f,-.018f),V3(.35f,.055f,.018f),dark);}
+    else if(id==3){mb_box(&m,V3(-.45f,0,-.28f),V3(.45f,.045f,.28f),metal);for(int x=0;x<6;x++)for(int z=0;z<4;z++)mb_box(&m,V3(-.43f+x*.143f,.045f,-.26f+z*.13f),V3(-.30f+x*.143f,.051f,-.14f+z*.13f),blue);}
+    else if(id==5){mb_box(&m,V3(-.21f,0,-.025f),V3(.21f,.30f,.025f),wood);mb_box(&m,V3(-.18f,.025f,.026f),V3(.18f,.275f,.029f),cream);mb_box(&m,V3(-.15f,.06f,.029f),V3(.15f,.23f,.033f),blue);}
+    else if(id==6){mb_cyl(&m,V3(0,0,0),V3(0,.19f,0),.095f,.14f,16,wood,dark,true);for(int i=0;i<9;i++){float a=i*PI*2/9;mb_ellipsoid(&m,V3(cosf(a)*.10f,.30f+(i%3)*.035f,sinf(a)*.10f),V3(.075f,.14f,.055f),10,6,leaf);}}
+    else if(id==7){for(int s=-1;s<=1;s+=2)mb_box(&m,V3(s*.38f-.025f,0,-.60f),V3(s*.38f+.025f,.16f,.60f),metal);for(int j=0;j<6;j++)mb_box(&m,V3(-.40f,.02f,-.55f+j*.22f),V3(.40f,.06f,-.52f+j*.22f),metal);}
+    else if(id==8){for(int s=-1;s<=1;s+=2)mb_box(&m,V3(s*.18f-.023f,0,-.035f),V3(s*.18f+.023f,1.55f,.035f),metal);for(int j=0;j<6;j++)mb_box(&m,V3(-.18f,.15f+j*.24f,-.028f),V3(.18f,.19f+j*.24f,.028f),metal);}
+    else if(id==9||id==10){mb_box(&m,V3(-.14f,0,-.09f),V3(.14f,.15f,.09f),dark);for(int j=0;j<(id==9?2:1);j++){float x=id==9?(j?-.08f:.08f):0;mb_cyl(&m,V3(x,.08f,.09f),V3(x,.08f,.12f),.05f,.05f,16,metal,dark,true);}mb_box(&m,V3(-.04f,.11f,.092f),V3(.04f,.136f,.096f),cream);}
+    else{mb_box(&m,V3(-.25f,0,-.19f),V3(.25f,.24f,.19f),wood);for(int j=0;j<4;j++)mb_box(&m,V3(-.252f,.01f+j*.057f,.191f),V3(.252f,.017f+j*.057f,.197f),dark);mb_box(&m,V3(-.035f,.14f,.20f),V3(.035f,.20f,.215f),metal);}
+    return mb_upload(&m);
+}
 static Mesh furniture_model(int id){
     MB m={0};RGBA wood=rgba(0x9c7853,0),dark=rgba(0x443c35,0),cream=rgba(0xe2d9c4,0),steel=rgba(0x8d9292,0),blue=rgba(0x466b78,0),black=rgba(0x272b2a,0);
     if(id==0||id==1||id==8||id==13){
@@ -1601,6 +1618,7 @@ static void sandbox_meshes(void)
     mb_box(&m,V3(-.5f,-.5f,-.5f),V3(.5f,.5f,.5f),rgba(0xffffff,0));
     estate_cube=mb_upload(&m);
     for(int i=0;i<14;i++)furniture_mesh[i]=furniture_model(i);
+    for(int i=0;i<12;i++)nomad_mesh[i]=nomad_object(i);
     for(int i=0;i<garment_count;i++){
         Garment *g=&garments[i];
         m=(MB){.skin=true}; garment_geometry(&m,g); g->worn=mb_upload(&m);

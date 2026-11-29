@@ -205,6 +205,10 @@ bool item_use(int it)
     Item *t = &items[it];
     Ped *p = &peds[PLAYER];
     bool used = true, consume = true;
+    if(!strncmp(t->id,"paint_",6)){
+        int ci=car_target();if(ci<0||p->car>=0||fabsf(car_speed(&cars[ci]))>.5f){hud_msg("Stand near a parked vehicle to paint it",2);return false;}
+        cars[ci].paint=(Color){t->color>>16,t->color>>8,t->color,255};pack_take(pack,PACK_SLOTS,it,1);sfx(S_PICKUP,p->pos,.5f,.8f);hud_msg("Fresh vehicle paint",2);return true;
+    }
     switch (t->effect) {
     case E_EAT:
         sv.food = clampf(sv.food + t->value, 0, 100);
@@ -855,6 +859,7 @@ static bool rear_access(int ci){
 static bool cargo_access(int ci){
     if(ci<0||ci>=MAX_CARS||!cars[ci].used||peds[PLAYER].car>=0||fabsf(car_speed(&cars[ci]))>1)return false;
     Car *c=&cars[ci];const CarModel *m=&car_models[c->model];if(m->trunk_width<=0)return false;
+    if(ped_roof_car()==ci)return true;
     if(rear_access(ci)&&(c->trunk_open||c->model==CAR_PICKUP))return true;
     Vector3 local=Vector3Transform(peds[PLAYER].pos,MatrixInvert(car_matrix(c)));
     return fabsf(local.x)<m->size.x*.5f+1.2f&&fabsf(local.z-m->trunk_center.z)<m->trunk_depth*.5f+1.0f&&fabsf(local.y-m->trunk_center.y)<1.8f&&(c->trunk_open||c->model==CAR_PICKUP||((c->model==CAR_VAN||c->model==CAR_WAGON||c->model==CAR_SUV)&& (c->door_open[0]||c->door_open[1])));
@@ -885,11 +890,13 @@ static BoundingBox cargo_box(int ci,int j){
 }
 static bool cargo_fits(int ci,int it,Vector3 q,float yaw){
     const CarModel *m=&car_models[cars[ci].model];Vector3 p=m->trunk_center;
+    bool roof=ped_roof_car()==ci;float width=m->trunk_width,depth=m->trunk_depth;
+    if(roof){p=(Vector3){0,m->size.y+.075f,-m->size.z*.25f};width=m->size.x-.2f;depth=m->size.z*.5f-.6f;}
     BoundingBox b=placement_bounds(it,1,yaw);b.min=Vector3Add(b.min,q);b.max=Vector3Add(b.max,q);
-    if(b.min.x<p.x-m->trunk_width*.5f+.015f||b.max.x>p.x+m->trunk_width*.5f-.015f||
-       b.min.z<p.z-m->trunk_depth*.5f+.015f||b.max.z>p.z+m->trunk_depth*.5f-.015f)return false;
-    if(cars[ci].model!=CAR_PICKUP&&b.max.y>m->size.y-.12f)return false;
-    if(b.max.y>p.y+1.10f)return false;
+    if(b.min.x<p.x-width*.5f+.015f||b.max.x>p.x+width*.5f-.015f||
+       b.min.z<p.z-depth*.5f+.015f||b.max.z>p.z+depth*.5f-.015f)return false;
+    if(!roof&&cars[ci].model!=CAR_PICKUP&&b.max.y>m->size.y-.12f)return false;
+    if(b.max.y>p.y+(roof?1.5f:1.10f))return false;
     Slot *inv=car_items(ci);bool supported=fabsf(b.min.y-p.y)<.025f;
     for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n>0){
         BoundingBox a=cargo_box(ci,j);
@@ -918,7 +925,8 @@ static int aimed_cargo_empty(int *ci){
         Matrix M=car_matrix(&cars[i]),I=MatrixInvert(M);
         Vector3 o=Vector3Transform(cam.position,I),t=Vector3Transform(cam.target,I);
         Vector3 d=Vector3Normalize(Vector3Subtract(t,o));
-        const CarModel *m=&car_models[cars[i].model];Vector3 p=m->trunk_center;
+        const CarModel *m=&car_models[cars[i].model];Vector3 p=m->trunk_center;float width=m->trunk_width,depth=m->trunk_depth;
+        if(ped_roof_car()==i){p=(Vector3){0,m->size.y+.075f,-m->size.z*.25f};width=m->size.x-.2f;depth=m->size.z*.5f-.6f;}
         if(d.y>=-.01f)continue;
         float k=(p.y-o.y)/d.y;
         for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n&&local_cargo_placed[i][j]){
@@ -927,7 +935,7 @@ static int aimed_cargo_empty(int *ci){
         }
         if(k<.15f||k>=nearest)continue;
         Vector3 q=Vector3Add(o,Vector3Scale(d,k));
-        if(fabsf(q.x-p.x)>m->trunk_width*.5f+.12f||fabsf(q.z-p.z)>m->trunk_depth*.5f+.12f)continue;
+        if(fabsf(q.x-p.x)>width*.5f+.12f||fabsf(q.z-p.z)>depth*.5f+.12f)continue;
         Hit obstruction;Vector3 worlddir=Vector3Normalize(Vector3Subtract(cam.target,cam.position));
         if(world_ray(cam.position,worlddir,k-.03f,&obstruction))continue;
         q.y-=placement_bounds(it,1,place_yaw).min.y;q.y+=.006f;
@@ -949,7 +957,7 @@ static bool placement_preview(void){
     return ghost_valid=placement_target(&ghost_pos);
 }
 bool placement_can_confirm(void){return placement_preview();}
-enum { HAND_NONE,HAND_ITEM,HAND_CARGO,HAND_LID,HAND_CONTAINER,HAND_DOOR,HAND_PART };
+enum { HAND_NONE,HAND_ITEM,HAND_CARGO,HAND_LID,HAND_CONTAINER,HAND_DOOR,HAND_PART,HAND_LADDER };
 static int hand_target_kind,hand_target_index,hand_target_part;
 static char hand_prompt[80];
 static bool part_swap(int ci,int j){
@@ -994,6 +1002,7 @@ static const char *physical_prompt(void){
         }
     }
     if(hand_target_kind==HAND_PART){int it=car_part_item(hand_target_part);snprintf(hand_prompt,sizeof hand_prompt,"%s %s",(cars[hand_target_index].missing_parts&(1u<<hand_target_part))?"Fit":"Remove",items[it].name);return hand_prompt;}
+    int ladder=ped_ladder_target();if(ladder>=0&&!demo_active){hand_target_kind=HAND_LADDER;hand_target_index=ladder;return ped_roof_car()==ladder?"Climb down ladder":"Climb onto RV roof";}
     int side=0,ci=door_target(&side);
     if(ci>=0){hand_target_kind=HAND_DOOR;hand_target_index=ci;hand_target_part=side;return cars[ci].door_open[side]?"Close door":"Open door";}
     for(int i=0;i<MAX_CARS;i++)if(rear_access(i)){
@@ -1024,6 +1033,7 @@ static bool physical_action(int kind,int i,int j){
     case HAND_CARGO:{if(cargo_supports_another(i,j)){hud_msg("Remove the items stacked on top first",2);return true;}Slot *s=&car_items(i)[j];if(hand_receive(s->item,s->n)){int it=s->item;s->n=0;local_cargo_placed[i][j]=false;survive_use_visual(it);sfx(S_PICKUP,peds[PLAYER].pos,.6f,1);}return true;}
     case HAND_LID:cars[i].trunk_open=!cars[i].trunk_open;init_car_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
     case HAND_CONTAINER:conts[i].opened=!conts[i].opened;ensure_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
+    case HAND_LADDER:return ped_ladder_use(i);
     case HAND_PART:return part_swap(i,j);
     case HAND_DOOR:cars[i].door_open[j]=!cars[i].door_open[j];sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
     default:return false;

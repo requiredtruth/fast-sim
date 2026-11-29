@@ -5,7 +5,7 @@
 #include <string.h>
 
 bool ambience_enabled = true, vehicle_audio_enabled = true, female_avatar;
-Mesh estate_cube, garden_tool_mesh[4], furniture_mesh[14];
+Mesh estate_cube, garden_tool_mesh[4], furniture_mesh[14], nomad_mesh[12];
 const char *const furniture_ids[14]={"rv_chair","rv_table","rv_sofa","rv_bed","rv_cabinet","rv_fridge","rv_stove","rv_counter","rv_shelf","rv_toilet","rv_coffee_machine","rv_plant_pot","rv_lamp","rv_tool_rack"};
 
 enum { FLOOR, WALL, FRAME, DOOR, ROOF, SOIL, PIECE_COUNT };
@@ -57,6 +57,10 @@ Mesh catalog_item_mesh(int item)
     static const char *const tools[]={"garden_hoe","watering_can","compost","hand_trowel"};
     for(int i=0;i<4;i++)if(!strcmp(id,tools[i]))return garden_tool_mesh[i];
     for(int i=0;i<14;i++)if(!strcmp(id,furniture_ids[i]))return furniture_mesh[i];
+    if(!strncmp(id,"rv_sofa_",8))return furniture_mesh[2];if(!strncmp(id,"rv_table_",9))return furniture_mesh[1];if(!strncmp(id,"rv_chair_",9))return furniture_mesh[0];if(!strncmp(id,"rv_counter_",11))return furniture_mesh[7];if(!strncmp(id,"rv_stove_",9))return furniture_mesh[6];if(!strcmp(id,"rv_wall_cabinet"))return furniture_mesh[4];
+    const char *const special[]={"mug","frying_pan","coffee_pot","solar_panel","bucket","picture_frame","fake_plant_","roof_rack","rv_ladder","music_player","instant_camera","wooden_crate"};
+    for(int i=0;i<12;i++)if(i==6?!strncmp(id,special[i],11):!strcmp(id,special[i]))return nomad_mesh[i];
+    if(!strcmp(id,"bike_rack"))return nomad_mesh[7];if(!strcmp(id,"common_chest")||!strcmp(id,"rare_chest"))return nomad_mesh[11];if(!strcmp(id,"portable_stove"))return furniture_mesh[6];if(!strcmp(id,"vehicle_seat")||!strcmp(id,"vehicle_seat_2"))return furniture_mesh[0];
     int g=garment_index(item);
     if(g>=0)return garments[g].placed;
     for(int i=0;i<crop_count;i++)if(!strcmp(id,crops[i].id))return crops[i].mesh;

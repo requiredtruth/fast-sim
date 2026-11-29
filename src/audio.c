@@ -436,7 +436,7 @@ static void horn_block(Horn *h, float *m, float base)
         }
         float x = tanhf(3 * sinf(h->ph[0] * TAU)) + tanhf(3 * sinf(h->ph[1] * TAU));
         h->lp += a * (x - h->lp);
-        m[i] = h->lp * 0.22f;
+        m[i] = h->lp * 0.12f;
     }
 }
 
@@ -546,11 +546,29 @@ static bool primed;
 
 static float dc[2];
 
+// Original low-key road ambience: evolving four-chord pad and sparse plucked
+// tones, generated at runtime. No downloaded music or recorded asset cost.
+static void road_music(float *dry){
+    static double t;static float ph[4];static float gain;
+    const int chords[4][4]={{45,52,57,60},{41,48,53,57},{48,55,60,64},{43,50,55,59}};
+    float target=ambience_enabled?.015f:0;gain+=(target-gain)*.003f;
+    if(gain<.00005f)return;
+    int chord=(int)(t/12)%4;float chord_t=fmod(t,12);
+    float env=fminf(1,fminf(chord_t/1.4f,(12-chord_t)/1.4f));
+    float inc[4];for(int k=0;k<4;k++)inc[k]=440*powf(2,(chords[chord][k]-69)/12.0f)/RATE;
+    for(int i=0;i<BLK;i++){
+        float a=0,b=0;
+        for(int k=0;k<4;k++){ph[k]+=inc[k];if(ph[k]>=1)ph[k]-=1;float q=sinf(TAU*ph[k])+.16f*sinf(TAU*ph[k]*2);a+=q*(k&1?.65f:1);b+=q*(k&1?1:.65f);}
+        dry[2*i]+=a*gain*.25f*env;dry[2*i+1]+=b*gain*.25f*env;
+        t+=1.0/RATE;
+    }
+}
 static void make_block(float *dry)
 {
     float wet[BLK] = { 0 }, m[BLK];
     memset(dry, 0, sizeof(float) * BLK * 2);
     if (ambience_enabled) ambience_block(dry);
+    road_music(dry);
     voices_block(dry, wet);
     for (int i = 0; i < MAX_CARS; i++) {
         if (!idle(&eng[i].c)) { engine_block(&eng[i], m); put(&eng[i].c, m, dry); }

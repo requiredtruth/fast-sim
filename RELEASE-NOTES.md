@@ -1,3 +1,12 @@
+# Long Road v2.6.12 — Passing traffic, rooftop access and expanded content
+
+- Normal traffic attempts a persistent, clearance-checked pass around stopped vehicles, checking other cars, pedestrians, road boundaries and scenery. Waiting drivers issue at most a brief warning horn until moving again; horn gain reduced.
+- RV has a visible rear-side ladder, timed ascent/descent and walkable roof with local placement coordinates. Use the ladder near its base or top; roof items persist with cargo. Roof access requires a parked RV. Roof edge is bounded for safe walking.
+- 111 added lootable item definitions plus two seed/crop pairs, including reference-inspired food, kitchen tools, furnishings, electronics, paint, tools, vehicle body parts and extra camping gear. Original procedural geometry for 12 item shape groups; furniture variants share shapes with distinct color treatments.
+- Spray paint changes vehicle color; existing recipes, component assembly, gardening, storage and survival features retained. New items are not all independently functional (solar electrical grid, generator wiring, camera photography, chest locks and extra detachable body panels remain outstanding).
+- Runtime-generated original ambient music, quieter horns, detailed roof ladder and rails. No recorded music or downloaded models.
+- Inspect gate checks representative new catalog entries. Existing navigation, pickup, placement, component and driving gates retained. Overtaking and roof ascent still require extended gameplay verification.
+
 # Long Road v2.6.11 — Purposeful survival routine
 
 - Initial RV organization physically retrieves loose starter cargo and uses the same visible placement controls; sorts other carried gear before departing, with bounded retries.

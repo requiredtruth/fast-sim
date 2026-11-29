@@ -309,6 +309,9 @@ void ped_pose(const Ped *p, Matrix *bones_out);
 Vector3 ped_hand(const Ped *p);
 void ped_alarm(Vector3 p, float radius, int source);
 void ped_play(int i, int anim);
+int ped_roof_car(void);
+int ped_ladder_target(void);
+bool ped_ladder_use(int ci);
 void ped_remove(int i);
 int  ped_at(Vector3 p, float r, int ignore);
 void peds_shift(Vector3 d);
@@ -344,7 +347,7 @@ extern float threat;             // 0..1 how dangerous this stretch is
 
 // ---- survival (survive.c): the pack, stats, crafting, loot, saving
 
-#define MAX_ITEMS 320
+#define MAX_ITEMS 512
 #define MAX_RECIPES 64
 #define PACK_SLOTS 5
 #define CARGO_SLOTS 40
