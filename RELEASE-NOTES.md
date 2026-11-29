@@ -1,3 +1,12 @@
+# Long Road v2.6.8 — Road safety and movable furniture
+
+- Slower RV cruise speeds, forward clearance checks against scenery and vehicles, stopping-distance speed cap, bounded reverse attempts, alternate maneuvers and exit to scout when stuck.
+- Demo raises its view toward the horizon during walking and recenters the cockpit camera.
+- Road/forest traffic target reduced to two moving cars; city traffic preserved.
+- Fourteen procedural furniture objects use the existing visible pickup/placement system. Furniture is movable, but appliance functions, interior wall mounting, and full living-compartment access are separate work.
+- Prioritize bulky objects, group maintenance items and food on opposite sides of the cargo area, and retain stable stacking.
+- Reference and parity backlog: NOMAD-DRIVE-FEATURES.md.
+
 # Long Road v2.6.7 — Escape stalled navigation
 
 - Explicit short-step recovery from inflated-clearance deadlocks, with true pedestrian-width path fallback and monotonic penetration reduction if a moving obstacle overlaps the character. No collision-push teleport.

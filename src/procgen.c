@@ -1556,11 +1556,47 @@ static Mesh garden_tool(int k)
     return mb_upload(&m);
 }
 
+extern Mesh furniture_mesh[14];
+static Mesh furniture_model(int id){
+    MB m={0};RGBA wood=rgba(0x9c7853,0),dark=rgba(0x443c35,0),cream=rgba(0xe2d9c4,0),steel=rgba(0x8d9292,0),blue=rgba(0x466b78,0),black=rgba(0x272b2a,0);
+    if(id==0||id==1||id==8||id==13){
+        float w=id==1?.42f:id==8?.34f:.22f,d=id==1?.32f:.20f,y=id==1?.69f:id==8?.54f:.40f;
+        for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)mb_box(&m,V3(x*w*.85f-.026f,0,z*d*.85f-.026f),V3(x*w*.85f+.026f,y,z*d*.85f+.026f),dark);
+        mb_box(&m,V3(-w,y,-d),V3(w,y+.06f,d),wood);
+        if(id==0)mb_box(&m,V3(-w,y+.06f,-d),V3(w,.84f,-d+.045f),wood);
+        if(id==8||id==13){mb_box(&m,V3(-w,.12f,-d),V3(w,.17f,d),wood);mb_box(&m,V3(-w,y+.25f,-d),V3(w,y+.30f,d),wood);}
+    }else if(id==2||id==3){
+        float w=id==2?.60f:.37f,d=id==2?.31f:.80f;
+        mb_box(&m,V3(-w,.02f,-d),V3(w,.25f,d),wood);mb_box(&m,V3(-w,.25f,-d),V3(w,.43f,d),blue);
+        mb_box(&m,V3(-w,.40f,-d),V3(w,id==2?.77f:.52f,-d+.18f),cream);
+        if(id==2)for(int x=-1;x<=1;x+=2)mb_box(&m,V3(x*w-.07f,.25f,-d),V3(x*w+.07f,.56f,d),blue);
+    }else if(id>=4&&id<=7){
+        float w=id==7?.48f:.31f,d=.28f,h=id==5?1.04f:.76f;
+        mb_box(&m,V3(-w,0,-d),V3(w,h,d),id==5?cream:wood);
+        mb_box(&m,V3(-w-.02f,h,-d-.02f),V3(w+.02f,h+.04f,d+.02f),id==6?black:cream);
+        mb_box(&m,V3(-w+.04f,h*.45f,d),V3(w-.04f,h*.45f+.035f,d+.05f),steel);
+        if(id==6)for(int x=-1;x<=1;x+=2)mb_cyl(&m,V3(x*.15f,h+.04f,0),V3(x*.15f,h+.06f,0),.10f,.10f,12,steel,black,true);
+    }else if(id==9){
+        mb_box(&m,V3(-.17f,0,-.24f),V3(.17f,.35f,.15f),cream);
+        mb_ellipsoid(&m,V3(0,.36f,.05f),V3(.22f,.10f,.29f),12,6,cream);
+        mb_box(&m,V3(-.21f,.32f,-.30f),V3(.21f,.69f,-.12f),cream);
+    }else if(id==10){
+        mb_box(&m,V3(-.14f,0,-.12f),V3(.14f,.27f,.12f),black);mb_box(&m,V3(-.12f,.18f,.12f),V3(.12f,.29f,.20f),steel);
+    }else if(id==11){
+        mb_cyl(&m,V3(0,0,0),V3(0,.22f,0),.13f,.18f,12,wood,wood,true);mb_cyl(&m,V3(0,.22f,0),V3(0,.23f,0),.16f,.16f,12,dark,dark,true);
+    }else{
+        mb_cyl(&m,V3(0,0,0),V3(0,.035f,0),.16f,.16f,12,dark,dark,true);
+        mb_cyl(&m,V3(0,.035f,0),V3(0,.55f,0),.025f,.025f,8,steel,steel,true);
+        mb_cyl(&m,V3(0,.48f,0),V3(0,.68f,0),.21f,.11f,12,cream,cream,true);
+    }
+    return mb_upload(&m);
+}
 static void sandbox_meshes(void)
 {
     MB m={0};
     mb_box(&m,V3(-.5f,-.5f,-.5f),V3(.5f,.5f,.5f),rgba(0xffffff,0));
     estate_cube=mb_upload(&m);
+    for(int i=0;i<14;i++)furniture_mesh[i]=furniture_model(i);
     for(int i=0;i<garment_count;i++){
         Garment *g=&garments[i];
         m=(MB){.skin=true}; garment_geometry(&m,g); g->worn=mb_upload(&m);

@@ -1098,9 +1098,12 @@ bool survive_demo_store(int ci,int slot,Input *in){
                 demo_place_aim=q;demo_place_yaw=yaw;found=true;
             }
         }
+        // Food and drinks left, maintenance supplies right, bulky gear in the center.
+        int kind=items[pack[slot].item].kind;
+        static const int center_order[]={4,3,5,2,6,1,7,0,8};
         for(int a=0;a<2&&!found;a++)for(int z=0;z<9&&!found;z++)for(int x=0;x<9&&!found;x++){
-            float yaw=a*PI*.5f;
-            Vector3 q={p.x+((x+.5f)/9-.5f)*m->trunk_width,p.y,p.z+(.5f-(z+.5f)/9)*m->trunk_depth};
+            float yaw=a*PI*.5f;int column=(kind==IK_FOOD||kind==IK_DRINK)?x:(kind==IK_PART||kind==IK_FUEL||kind==IK_TOOL)?8-x:center_order[x];
+            Vector3 q={p.x+((column+.5f)/9-.5f)*m->trunk_width,p.y,p.z+(.5f-(z+.5f)/9)*m->trunk_depth};
             q.y+=.006f-placement_bounds(pack[slot].item,1,yaw).min.y;
             if(!cargo_fits(ci,pack[slot].item,q,yaw))continue;
             q.y=p.y;

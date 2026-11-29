@@ -1492,8 +1492,8 @@ static void manage_population(void)
     Vector3 pf = focus();
     bool initial = !popped || ticks < 90;
     int nt = count_ai(AI_TRAFFIC);
-    int want = threat > 0.6f ? 1 : TRAFFIC_TARGET;
-    int budget = initial ? 2 : (ticks % 120 == 0 ? 1 : 0);
+    int want = threat > 0.6f ? 1 : (world_kind==WORLD_CITY?TRAFFIC_TARGET:2);
+    int budget = initial ? 1 : (ticks % (world_kind==WORLD_CITY?120:360) == 0 ? 1 : 0);
     for (int k = 0; k < budget && nt < want; k++)
         if (try_spawn_traffic(pf, initial ? 200 : 300)) nt++;
     popped = true;

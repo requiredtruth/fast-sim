@@ -1,0 +1,54 @@
+# Nomad Drive reference and Fast-sim parity checklist
+Research snapshot: 2026-11-29. Publicly documented gameplay, paraphrased. This is a working checklist, not a claim of complete source-level parity. Nomad Drive entered Early Access on Oct 27, 2026; features continue to change.
+
+Sources:
+- Official store: https://store.steampowered.com/app/2223980/Nomad_Drive/
+- Developer updates and Phase 1 roadmap: https://steamcommunity.com/app/2223980/announcements/
+- Community demo item database (reports 70 entries, demo build 26407484): https://hypegeiger.com/nomad-drive/items/
+- Community repair/survival guides: https://nomad-drive.wiki/ and https://www.nomad--drive.wiki/en/guide/nomad-drive-guide
+- Community guides may be incomplete or conflate planned and shipped content; verify each mechanic through gameplay before declaring exact parity.
+
+## Core gameplay
+- [x] Seeded procedural world and road exploration (Fast-sim existing).
+- [x] Day/night, weather, hunger, thirst, energy, injury, illness and temperature (existing; balance differs).
+- [x] Motorhome starter for autoplay, physical five-slot hotbar, object pickup, carry, rotation and confirmable wireframe placement (existing; interactions require further parity tests).
+- [ ] Starting RV needs an accurate build-up from separate installed components: tires, motor, battery, coolant system, steering, handbrake and driver's seat.
+- [ ] Full interior walking and movable furniture on floors, walls, counters and shelves; movable storage doors/drawers; support and collision must persist while driving.
+- [x] RV cargo organization and supported stacking (basic; no universal rigid-body cargo simulation).
+- [ ] Physical appliance interactions and installable electrical/water connections.
+- [ ] Full liquid volumes/types per container, continuous source-to-destination pouring, hoses/nozzles, partial transfers, conservation and spill behavior.
+- [x] Basic finite sources, fuel transfer over time, filling empty cans/bottles (partial).
+- [ ] Vehicle restoration: separate clean, grind, polish and paint operations and surface condition.
+- [ ] Vehicle pushing, towing, detachable components, various RV layouts and buses, trailers, motorcycles.
+- [ ] Vehicle ignition diagnostics, physical controls, radiator thermal model and battery drain: compare with reference.
+- [x] Farming, crops, watering, fishing, cooking and camping (existing simplified).
+- [ ] Pot gardening, portable cooking equipment, coffee preparation, refrigeration and spoilage, ingredient-level recipes.
+- [ ] Treasure hunting with detector/shovel, fully dug-up chests and locks.
+- [ ] Discovery: desert and other climates, abandoned homes, fuel stations, radio sites, factories, towers and varied roadside locations.
+- [ ] 1–4 player online co-op, session browser/hosting, voice, placed object sync and late join correctness; verify existing network features independently.
+- [ ] Character customization, clothing, seating, sleeping and decorating; several Fast-sim features already exist, test details.
+- [ ] Recovery assistance, safe rescues, saving persistent item locations and vehicle state.
+- [ ] Steam-specific achievements/cloud/family sharing are platform features, not APK gameplay requirements.
+
+## Item categories from community demo catalog
+Food: apples, oranges, potatoes, tomatoes, melons, mushrooms, poultry, canned beans and soup.
+Drinks: water, coffee, energy drinks, milk.
+Seeds: apple, tomato, watermelon (add pot support and harvest).
+Tools and restoration: compass, crowbar, light, grinder, metal detector, polisher, shovel, cleaning tool, tool rack, water jug, fuel can, coolant and revival equipment (verify current revival mechanics).
+Kitchen: coffee machine and pot, cup, pan, stove; movable counter, refrigerator and cabinet.
+Furniture and decoration: chairs, sofa, table, wall cabinet, shelf, pot, artificial plant, framed picture, seating, appliances.
+Utility: solar panel, fuel nozzle, water pump, treasure chest. Source advertises 70 entries but the visible listing is partial; do not claim all 70 have been reproduced.
+- [x] v2.6.8 adds 14 procedural movable furniture models: chair, table, sofa, bed, cabinet, fridge, stove, counter, shelf, toilet, coffee machine, pot, lamp, tool rack. These are objects, not yet fully functioning appliances. 
+- [ ] Add distinct furniture variants, wall mount points, actual opening drawers, power/water networks, and stable interior furnishing.
+- [ ] Audit all items against existing src/data.c and catalog.def, add missing original procedural equivalents (not copied proprietary assets).
+
+## Developer roadmap, separate from confirmed gameplay
+Official Oct 30 roadmap: additional locations and RV choices, towable vehicles/trailers, beds and sleeping bags, more furnishing and decals; later character appearance and clothes, coastal/lake regions and fishing; later recipes, additional loot and camping supplies, journal and motorcycles. Implement as enhancements but verify whether shipped in the reference before calling them parity.
+
+## Fast-sim acceptance priorities
+1. Realistic driving with minimal traffic, braking before hazards, finite recovery, clear forward gaze.
+2. Real walk/aim/use interactions, no wall pickups, no stuck goals, no instant inventory transfers.
+3. Organized RV cargo, reachable food and tools, stable supported stacking, furniture placement and appliance use.
+4. Complete fluid and vehicle part simulation; persistent state and save/load.
+5. Broader exploration and survival content, cooperative gameplay, automated tests and Android device playtests.
+Never remove existing features without express permission. Keep the compressed procedural game below the established 100 MB cap.

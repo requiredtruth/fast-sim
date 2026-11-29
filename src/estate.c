@@ -5,7 +5,8 @@
 #include <string.h>
 
 bool ambience_enabled = true, vehicle_audio_enabled = true, female_avatar;
-Mesh estate_cube, garden_tool_mesh[4];
+Mesh estate_cube, garden_tool_mesh[4], furniture_mesh[14];
+const char *const furniture_ids[14]={"rv_chair","rv_table","rv_sofa","rv_bed","rv_cabinet","rv_fridge","rv_stove","rv_counter","rv_shelf","rv_toilet","rv_coffee_machine","rv_plant_pot","rv_lamp","rv_tool_rack"};
 
 enum { FLOOR, WALL, FRAME, DOOR, ROOF, SOIL, PIECE_COUNT };
 static const char *const piece_ids[] = { "floor_panel", "wall_panel", "door_frame", "wood_door", "roof_panel", "soil_plot" };
@@ -55,6 +56,7 @@ Mesh catalog_item_mesh(int item)
     const char *id=items[item].id;
     static const char *const tools[]={"garden_hoe","watering_can","compost","hand_trowel"};
     for(int i=0;i<4;i++)if(!strcmp(id,tools[i]))return garden_tool_mesh[i];
+    for(int i=0;i<14;i++)if(!strcmp(id,furniture_ids[i]))return furniture_mesh[i];
     int g=garment_index(item);
     if(g>=0)return garments[g].placed;
     for(int i=0;i<crop_count;i++)if(!strcmp(id,crops[i].id))return crops[i].mesh;

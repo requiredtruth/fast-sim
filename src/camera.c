@@ -90,6 +90,7 @@ static void car_cam(const Input *in, float dt, Vector3 *pos, Vector3 *tgt, float
     if(camera_cockpit()){
         if(!was_car){car_off=0;car_poff=0;}
         car_off=Clamp(car_off-in->lx,-2.7f,2.7f);car_poff=Clamp(car_poff-in->ly,-.85f,.65f);
+        if(demo_active){float k=1-expf(-4*dt);car_off*=1-k;car_poff*=1-k;}
         Vector3 eye=m->eye;Matrix M=car_matrix(c);
         *pos=Vector3Transform(eye,M);
         Vector3 d=Vector3RotateByQuaternion(look_dir(car_off,car_poff-.09f),c->rot);
