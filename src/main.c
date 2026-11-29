@@ -236,6 +236,7 @@ void new_game(uint32_t seed)
         c->paint = (Color){ 176, 96, 52, 255 };
         c->owned = true;
         sv.home_car = ci;
+        if(demo_active&&c->model==CAR_RV)survive_demo_furnish_rv(ci);
     }
     peds[PLAYER].pos.y = ground_y(peds[PLAYER].pos.x, peds[PLAYER].pos.z);
     extern float cam_yaw;
@@ -394,10 +395,12 @@ static void frame(void)
     if (IsKeyPressed(KEY_F11)) ToggleBorderlessWindowed();
 #endif
 
+    audio_service();
     BeginDrawing();
     render_frame(GetScreenWidth(), GetScreenHeight());
     hud_draw(GetScreenWidth(), GetScreenHeight());
     EndDrawing();
+    audio_service();
 #ifdef PLATFORM_ANDROID
     static bool first_frame;
     if (!first_frame) { first_frame = true; STARTUP("first frame rendered"); }

@@ -74,6 +74,8 @@ static int aopen(void)
     AAudioStreamBuilder_delete(b);
     if(r!=AAUDIO_OK){__android_log_print(ANDROID_LOG_WARN,"LongRoad","AAudio open failed: %d",r);astream=NULL;return 0;}
     if(AAudioStream_getFormat(astream)!=AAUDIO_FORMAT_PCM_FLOAT||AAudioStream_getChannelCount(astream)!=2){AAudioStream_close(astream);astream=NULL;return 0;}
+    int32_t burst=AAudioStream_getFramesPerBurst(astream),cap=AAudioStream_getBufferCapacityInFrames(astream);
+    if(burst>0&&cap>0){int32_t wanted=burst*6;if(wanted>cap)wanted=cap;AAudioStream_setBufferSizeInFrames(astream,wanted);}
     r=AAudioStream_requestStart(astream);if(r!=AAUDIO_OK){AAudioStream_close(astream);astream=NULL;return 0;}
     __android_log_print(ANDROID_LOG_INFO,"LongRoad","AAudio started: %d Hz",AAudioStream_getSampleRate(astream));return 1;
 }

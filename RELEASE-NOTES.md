@@ -1,1 +1,1 @@
-Fixed the Android launch crash caused by an OpenGL ES reserved shader identifier. Mobile graphics safeguards, improved procedural lighting and ambient music, and existing gameplay retained. Clean-install Android launch tests required.
+Reduced audio crackling with a larger buffered mixer, smooth underrun recovery and master volume control. A mostly bare RV with movable starter furniture, more usable cargo space, periodic organization, and seeded roadside furniture and supplies.

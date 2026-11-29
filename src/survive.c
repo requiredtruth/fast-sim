@@ -411,6 +411,7 @@ static void roll_loot(int ci)
     loot_rng=hsh(world_seed^c->key^0x24a9f0b3u);
     memset(cont_items[ci], 0, sizeof cont_items[ci]);
     cont_rolled[ci] = c->key ? c->key : 1;
+    if(c->roadside_item>0&&c->roadside_item<=nitems){int it=c->roadside_item-1;cont_items[ci][0]=(Slot){it,!strcmp(items[it].id,"cash")?5+(int)loot_rand(0,35):1};return;}
     int n = (int)roundf(roll_count(c->kind) * tune_loot);
     if (c->kind == CT_CORPSE && c->key >= DROP_BASE) n += 1;
     float total = 0;
@@ -938,7 +939,7 @@ static bool cargo_fits(int ci,int it,Vector3 q,float yaw){
     if(b.min.x<p.x-width*.5f+.015f||b.max.x>p.x+width*.5f-.015f||
        b.min.z<p.z-depth*.5f+.015f||b.max.z>p.z+depth*.5f-.015f)return false;
     if(!roof&&cars[ci].model!=CAR_PICKUP&&b.max.y>m->size.y-.12f)return false;
-    if(b.max.y>p.y+(roof?1.5f:1.10f))return false;
+    if(b.max.y>p.y+(roof||cars[ci].model==CAR_RV?1.5f:1.10f))return false;
     Slot *inv=car_items(ci);bool supported=fabsf(b.min.y-p.y)<.025f;
     if(!roof&&wall_item(it)&&cars[ci].model==CAR_RV&&(fabsf(b.min.x-(p.x-width*.5f+.02f))<.04f||fabsf(b.max.x-(p.x+width*.5f-.02f))<.04f)&&b.min.y>p.y+.05f)supported=true;
     for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n>0){
@@ -1194,9 +1195,13 @@ bool survive_demo_store(int ci,int slot,Input *in){
         hand_select(slot);placement_begin(slot);
         const CarModel *m=&car_models[cars[ci].model];Vector3 p=m->trunk_center;
         bool found=false;
-        // Try stable upper surfaces first, then fill the far floor corners.
+        int kind=items[pack[slot].item].kind;bool furniture=!strncmp(items[pack[slot].item].id,"rv_",3)&&kind==IK_MAT;
+        // Try stable upper surfaces in the appropriate category zone, then fill floor corners.
         for(int j=0;j<CARGO_SLOTS&&!found;j++)if(dst[j].n&&local_cargo_placed[ci][j]){
             BoundingBox a=cargo_box(ci,j);Vector3 q={(a.min.x+a.max.x)*.5f,a.max.y,(a.min.z+a.max.z)*.5f};
+            if((kind==IK_FOOD||kind==IK_DRINK)&&q.x>.12f)continue;
+            if((kind==IK_PART||kind==IK_FUEL||kind==IK_TOOL)&&q.x<-.12f)continue;
+            if(furniture)continue;
             for(int rot=0;rot<2&&!found;rot++){
                 float yaw=rot*PI*.5f;Vector3 origin=q;origin.y+=.006f-placement_bounds(pack[slot].item,1,yaw).min.y;
                 if(!cargo_fits(ci,pack[slot].item,origin,yaw))continue;
@@ -1207,11 +1212,10 @@ bool survive_demo_store(int ci,int slot,Input *in){
             }
         }
         // Food and drinks left, maintenance supplies right, bulky gear in the center.
-        int kind=items[pack[slot].item].kind;
         static const int center_order[]={4,3,5,2,6,1,7,0,8};
         for(int a=0;a<2&&!found;a++)for(int z=0;z<9&&!found;z++)for(int x=0;x<9&&!found;x++){
-            float yaw=a*PI*.5f;int column=(kind==IK_FOOD||kind==IK_DRINK)?x:(kind==IK_PART||kind==IK_FUEL||kind==IK_TOOL)?8-x:center_order[x];
-            Vector3 q={p.x+((column+.5f)/9-.5f)*m->trunk_width,p.y,p.z+(.5f-(z+.5f)/9)*m->trunk_depth};
+            float yaw=a*PI*.5f;int column=(kind==IK_FOOD||kind==IK_DRINK||furniture)?x:(kind==IK_PART||kind==IK_FUEL||kind==IK_TOOL)?8-x:center_order[x];
+            Vector3 q={p.x+((column+.5f)/9-.5f)*m->trunk_width,p.y,p.z+(furniture?(.5f-(z+.5f)/9):(-.5f+(z+.5f)/9))*m->trunk_depth};
             q.y+=.006f-placement_bounds(pack[slot].item,1,yaw).min.y;
             if(!cargo_fits(ci,pack[slot].item,q,yaw))continue;
             q.y=p.y;
@@ -1237,10 +1241,27 @@ bool survive_demo_store(int ci,int slot,Input *in){
     return true;
 }
 int survive_demo_placement_commits(void){return placement_commits;}
+void survive_demo_furnish_rv(int ci){
+    if(ci<0||!cars[ci].used||cars[ci].model!=CAR_RV)return;
+    // Start with only a movable chair and a small crate, in addition to the lean supplies.
+    int ids[]={item_find("rv_chair"),item_find("wooden_crate")};
+    const CarModel *m=&car_models[cars[ci].model];
+    for(int a=0;a<2;a++)if(ids[a]>=0)for(int j=0;j<CARGO_SLOTS;j++)if(!cargo[j].n){
+        Vector3 q=m->trunk_center;q.x=(a?1:-1)*(m->trunk_width*.5f-.34f);q.z+=m->trunk_depth*.5f-(a?.33f:.48f);q.y+=.012f-placement_bounds(ids[a],1,0).min.y;
+        cargo[j]=(Slot){ids[a],1};local_cargo_pos[ci][j]=q;local_cargo_yaw[ci][j]=0;local_cargo_placed[ci][j]=true;break;
+    }
+}
+static bool cargo_out_of_zone(int ci,int j){
+    if(!local_cargo_placed[ci][j])return true;Slot s=car_items(ci)[j];int k=items[s.item].kind;Vector3 p=local_cargo_pos[ci][j];
+    if(p.y>car_models[cars[ci].model].size.y)return false;
+    if(k==IK_FOOD||k==IK_DRINK)return p.x>.22f;
+    if(k==IK_PART||k==IK_FUEL||k==IK_TOOL)return p.x<-.22f;
+    return false;
+}
 int survive_demo_cargo_candidate(int ci,int item,bool unsorted){
     if(ci<0||ci>=MAX_CARS||!cars[ci].used)return -1;
     Slot *inv=car_items(ci);if(!inv)return -1;
-    for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n&&(item<0||inv[j].item==item)&&(!unsorted||!local_cargo_placed[ci][j])&&!cargo_supports_another(ci,j)&&demo_fit_slot(inv[j])>=0)return j;
+    for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n&&(item<0||inv[j].item==item)&&(!unsorted||cargo_out_of_zone(ci,j))&&!cargo_supports_another(ci,j)&&demo_fit_slot(inv[j])>=0)return j;
     return -1;
 }
 bool survive_demo_retrieve(int ci,int cell,Input *in){
@@ -1276,6 +1297,9 @@ static float demo_item_priority(int it){
     if(t->kind==IK_FUEL||t->kind==IK_PART)v=5;
     if(!strcmp(t->id,"wood")||!strcmp(t->id,"lighter")||!strcmp(t->id,"matches"))v=7;
     if(!strcmp(t->id,"raw_meat")||!strcmp(t->id,"raw_fish")||!strcmp(t->id,"rice")||!strcmp(t->id,"beans"))v=8;
+    if(sv.home_car>=0&&cars[sv.home_car].used&&cars[sv.home_car].model==CAR_RV&&!strncmp(t->id,"rv_",3)&&t->kind==IK_MAT){
+        int owned=0;for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&cargo[j].item==it)owned+=cargo[j].n;v=owned?1:7;
+    }
     if(pack_count(it)>0)v-=2;
     return v;
 }
@@ -1813,7 +1837,8 @@ void survive_draw(int pass)
     }
     {
         for(int i=0;i<MAX_CONTS;i++){
-            Cont *c=&conts[i];if(!c->used||!physical_kind(c->kind)||dist_xz(c->p,cam.position)>26)continue;
+            Cont *c=&conts[i];if(!c->used||!physical_kind(c->kind)||dist_xz(c->p,cam.position)>(c->roadside_item?65:26))continue;
+            if(c->roadside_item)ensure_loot(i);
             if(container_closed_kind(c->kind)){cabinet_panel(c);if(c->open_angle<.30f)continue;}
             if(cont_rolled[i]!=(c->key?c->key:1))continue;
             for(int j=0;j<8;j++)if(cont_items[i][j].n>0)

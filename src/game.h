@@ -131,6 +131,7 @@ typedef struct {
     bool searched, placed, opened;
     float open_angle;
     int car;            // CT_TRUNK: the wreck it belongs to, or -1
+    int roadside_item;  // 0 ordinary container; otherwise exact item index + 1
 } Cont;
 
 typedef struct {
@@ -459,6 +460,7 @@ void survive_demo_placement_fixture(void);
 bool survive_demo_has_item(int ci,int effect);
 float survive_demo_loot_score(int ci,int effect,bool capacity);
 int survive_demo_cargo_candidate(int ci,int item,bool unsorted);
+void survive_demo_furnish_rv(int ci);
 bool survive_demo_retrieve(int ci,int cell,Input *in);
 bool survive_demo_cargo_present(int ci,int cell);
 bool survive_fluid_active(void);
@@ -549,6 +551,7 @@ void audio_init(void);
 void sfx(int id, Vector3 p, float vol, float pitch);
 void voice(int id, Vector3 p, float vol, int ped);
 void audio_tick(float dt);
+void audio_service(void);
 void audio_render(float *out, int frames);
 extern float audio_volume, music_volume;
 

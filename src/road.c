@@ -435,7 +435,7 @@ bool is_water(float x, float z)
 typedef struct { Vtx *v; uint32_t *i; int nv, ni, cv, ci; } Buf;
 typedef struct { float cx, cz, hx, hz, y0, y1, c, s; } Box;   // centre, half sizes, yaw (cos, sin), anchor-relative
 
-typedef struct { int kind; Vector3 p; float yaw; int slot; } ContDef;
+typedef struct { int kind; Vector3 p; float yaw; int slot; int roadside_item; } ContDef;
 typedef struct { int model; Vector3 p; float yaw; bool burnt; int slot; } CarDef;
 typedef struct {Vector3 center,door;float hx,hz,c,s;} RoomNav;
 
@@ -1657,6 +1657,21 @@ static void seg_build(int k)
             if (rf(0, 1) < 0.4f) { fr_o = V3(0, 0, 0); cont_add(CT_BAG, Vector3Add(p, V3(rf(-3, 3), 0, rf(-3, 3))), 0); }
         }
     }
+    // Independent seeded shoulder loot. Avoid lanes, buildings and scenery collision boxes.
+    brng=h3(k,77,13)|1;frame_reset();
+    if(k>START_K+1&&d->kind==STOP_NONE&&rf(0,1)<.52f){
+        const char *const finds[]={"rv_chair","rv_table","rv_bed","rv_cabinet","rv_stove","rv_shelf","rv_lamp","rv_plant_pot","wooden_crate","camp_cooler","solar_panel","tire","gas_empty","toolkit","bucket","water","beans","cash","frying_pan","portable_lantern","picture_frame","coffee_pot","rv_rug","folding_cot","battery","rv_sofa","rv_fridge","rv_counter"};
+        int n=1+(rf(0,1)<.40f);float s=k*SEG_LEN+rf(24,94),side=ri(2)?1:-1;
+        for(int j=0;j<n;j++)for(int a=0;a<8;a++){
+            float yaw;Vector3 q=rel_at(s+j*3.2f+a*2.2f,side*(ASPH+3.2f+rf(0,3)),&yaw);
+            if(near_lot(q.x+cax,q.z+caz,k,3))continue;
+            bool blocked=false;for(int t=0;t<nbx;t++){Box *z=&bx[t];if(hypotf(q.x-z->cx,q.z-z->cz)<hypotf(z->hx,z->hz)+1.1f){blocked=true;break;}}
+            for(int t=0;t<g->ncar;t++)if(hypotf(q.x-g->car[t].p.x,q.z-g->car[t].p.z)<5)blocked=true;
+            if(blocked)continue;
+            int it=item_find(finds[ri(sizeof finds/sizeof *finds)]);if(it<0)break;
+            int before=g->ncont;cont_add(CT_BAG,q,yaw+rf(-1,1));if(g->ncont>before)g->cont[before].roadside_item=it+1;break;
+        }
+    }
     upload(g);
     cur = NULL;
 }
@@ -1715,7 +1730,7 @@ static void seg_activate(Seg *g)
                 ct->p.y = fmaxf(ct->p.y, ground_y(ct->p.x, ct->p.z));
                 ct->key = world_key(g->k, 1, cd->slot);
                 ct->searched = world_flag(ct->key);
-                ct->car = -1;
+                ct->car = -1;ct->roadside_item=cd->roadside_item;
                 break;
             }
     }

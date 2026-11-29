@@ -15,11 +15,13 @@ extern const int voice_blob_len, voice_rate, sfx_plain, voice_clip_start[];
 #define RATE 44100
 #define BLK 64
 #define NVOICE 48
-#define RING 8192
-#ifdef PLATFORM_WEB
-#define RING_TARGET 5200
+#define RING 32768
+#if defined(PLATFORM_ANDROID)
+#define RING_TARGET 12288 // 279 ms, absorbs long procedural generation/render frames
+#elif defined(PLATFORM_WEB)
+#define RING_TARGET 8192
 #else
-#define RING_TARGET 1600
+#define RING_TARGET 4096
 #endif
 #define NENG 6
 #define TAU 6.2831853f
@@ -602,14 +604,17 @@ static void produce(float *out)
     if (!primed) { make_block(raw_cur); primed = true; }
     memcpy(raw_prev, raw_cur, sizeof raw_prev);
     make_block(raw_cur);
-    const float master = 1.15f, ceil_ = 0.89f;
+    static float master=0;
+    const float ceil_=0.82f;
+    master+=(Clamp(audio_volume,0,1.5f)-master)*.025f;
     float d_prev = fminf(1, ceil_ / (peak_of(raw_prev) * master + 1e-9f));
     float d_next = fminf(1, ceil_ / (peak_of(raw_cur) * master + 1e-9f));
     float g_end = fminf(fminf(d_prev, d_next), lim_g + 0.0025f);
     for (int i = 0; i < BLK; i++) {
         float g = fminf(lim_g + (g_end - lim_g) * (i + 1) * (1.0f / BLK), d_prev);
-        out[i * 2] = Clamp(raw_prev[i * 2] * master * g, -1, 1);
-        out[i * 2 + 1] = Clamp(raw_prev[i * 2 + 1] * master * g, -1, 1);
+        float l=raw_prev[i*2]*master*g, rr=raw_prev[i*2+1]*master*g;
+        out[i*2]=isfinite(l)?Clamp(l,-.84f,.84f):0;
+        out[i*2+1]=isfinite(rr)?Clamp(rr,-.84f,.84f):0;
     }
     lim_g = g_end;
 }
@@ -637,13 +642,14 @@ static bool live;
 
 static void pull(float *o, unsigned frames)
 {
+    static float last[2],fade=0;static bool starving=true;
     unsigned r = atomic_load_explicit(&ring_r, memory_order_relaxed), w = atomic_load_explicit(&ring_w, memory_order_acquire);
-    for (unsigned i = 0; i < frames; i++) {
-        if (r != w) {
-            o[i * 2] = ring[(r & (RING - 1)) * 2];
-            o[i * 2 + 1] = ring[(r & (RING - 1)) * 2 + 1];
-            r++;
-        } else o[i * 2] = o[i * 2 + 1] = 0;
+    // Rebuffer rather than repeatedly cut in and out. Ramp recovery to eliminate clicks.
+    if(starving&&w-r>=frames+512){starving=false;fade=0;}
+    for(unsigned i=0;i<frames;i++){
+        if(!starving&&r!=w){fade=fminf(1,fade+1.0f/192);last[0]=ring[(r&(RING-1))*2]*fade;last[1]=ring[(r&(RING-1))*2+1]*fade;r++;}
+        else{starving=true;last[0]*=.975f;last[1]*=.975f;}
+        o[i*2]=last[0];o[i*2+1]=last[1];
     }
     atomic_store_explicit(&ring_r, r, memory_order_release);
 }
@@ -669,6 +675,7 @@ void audio_init(void)
     load_bank();
     if (audio_offline) return;
     arng ^= (uint32_t)(GetTime() * 1000) * 2654435761u | 1;
+    pump(); // fill before opening the device, including first startup
     live = out_open(pull);
 }
 
@@ -765,6 +772,7 @@ static void aim_cars(void)
     }
 }
 
+void audio_service(void){if(!audio_offline&&live)pump();}
 void audio_tick(float dt)
 {
     vclock += dt;

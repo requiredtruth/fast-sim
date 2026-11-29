@@ -467,14 +467,13 @@ static void build_car(int id, CarSpec s)
         cm->trunk_center=V3(0,y0+.14f,bz0+.70f);cm->trunk_width=2*W-.25f;cm->trunk_depth=1.20f;
         MB lid={0};mb_box(&lid,V3(-W,-s.roof-.24f+y0,-.025f),V3(W,0,.025f),rgba(0xc8c4bc,0));cm->trunk_lid=mb_upload(&lid);
         if(id==CAR_RV){
-            // Motorhome living compartment with a rear loading bay, bed and cupboards forward.
+            // Bare motorhome shell: furnishings are separate movable cargo, not welded mesh.
             float floor=y0+.14f;
-            cm->trunk_center=V3(0,floor,bz0+1.05f);cm->trunk_width=2*W-.32f;cm->trunk_depth=1.90f;
+            cm->trunk_center=V3(0,floor,(bz0+bz1)*.5f);cm->trunk_width=2*W-.32f;cm->trunk_depth=bz1-bz0-.22f;
             mb_box(&m,V3(-W+.08f,floor-.08f,bz0+.04f),V3(W-.08f,floor,bz1-.02f),rgba(0x817057,0));
-            mb_box(&m,V3(-W+.10f,floor,bz0+2.10f),V3(-.12f,floor+.35f,bz1-.10f),rgba(0x926d49,0));
-            mb_box(&m,V3(-W+.10f,floor+.35f,bz0+2.10f),V3(-.12f,floor+.52f,bz1-.10f),rgba(0xd9d3be,0));
-            mb_box(&m,V3(.50f,floor,bz0+2.15f),V3(W-.10f,floor+.86f,bz1-.10f),rgba(0x9b7955,0));
-            mb_box(&m,V3(.48f,floor+.86f,bz0+2.13f),V3(W-.08f,floor+.92f,bz1-.08f),rgba(0xddd2b8,0));
+            // Thin floorboard seams and wall skirting, leaving the whole bay available.
+            for(int j=1;j<9;j++){float x=-W+.09f+(2*W-.18f)*j/9;mb_box(&m,V3(x-.004f,floor,bz0+.05f),V3(x+.004f,floor+.003f,bz1-.04f),rgba(0x675d4b,0));}
+            for(int side=-1;side<=1;side+=2){float x=side*(W-.09f);mb_box(&m,V3(x-.025f,floor,bz0+.05f),V3(x+.025f,floor+.09f,bz1-.04f),rgba(0xada291,0));}
             // Rear-side ladder, roof perimeter rack and detailed trim.
             for(int k=0;k<2;k++){float z=bz0+.38f+k*.38f;mb_box(&m,V3(W+.075f,.28f,z-.022f),V3(W+.13f,s.roof+.46f,z+.022f),rgba(0x9da9a8,0));}
             for(int k=0;k<9;k++){float y=.42f+k*.25f;mb_box(&m,V3(W+.075f,y,bz0+.36f),V3(W+.16f,y+.043f,bz0+.78f),rgba(0xa9b1b1,0));}
