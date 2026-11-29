@@ -194,16 +194,16 @@ void new_game(uint32_t seed)
     raiders_reset();
     fx_reset();
     world_flags_clear();
-    data_load();
-    survive_reset(seed);
-    world_build(seed);
+    STARTUP("loading item data");data_load();
+    STARTUP("resetting survival state");survive_reset(seed);
+    STARTUP("building world");world_build(seed);
     // start on the road, beside the first gas station
     Vector3 dir;
     Vector3 at = road_at(world_start_s(), &dir);
     peds[PLAYER].pos = at;
     player_init();
     wardrobe_apply();
-    world_stream_all();
+    STARTUP("streaming initial world");world_stream_all();
     int gas = -1;
     for (int i = 0; i < MAX_STOPS; i++) if (stops[i].used && stops[i].kind == STOP_GAS && stops[i].km < 0.6f) gas = i;
     float yaw = atan2f(dir.x, dir.z);
@@ -465,7 +465,11 @@ int main(int argc, char **argv)
     audio_init();
     // new_game loads built-in data and mods; do not scan them twice on startup.
     STARTUP("world generation");
-    new_game(seed ? seed : fresh_seed());
+    uint32_t initial_seed=seed?seed:fresh_seed();
+#ifdef PLATFORM_ANDROID
+    __android_log_print(ANDROID_LOG_INFO,"LongRoad","world seed: %u",initial_seed);
+#endif
+    new_game(initial_seed);
     mode = MODE_TITLE;
     STARTUP("title ready");
 

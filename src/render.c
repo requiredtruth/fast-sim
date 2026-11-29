@@ -3,6 +3,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef PLATFORM_ANDROID
+#include <android/log.h>
+#define RLOG(...) __android_log_print(ANDROID_LOG_ERROR,"LongRoad",__VA_ARGS__)
+#else
+#define RLOG(...) fprintf(stderr,__VA_ARGS__)
+#endif
 
 #define GLSL(...) #__VA_ARGS__
 
@@ -18,6 +24,8 @@ static int SH_SIZE = 4096;
 #define SH_HALF 80.0f
 static int MSAA = 4;
 static float render_scale = 1;
+static bool shadow_ready=true;
+static int gpu_max_tex=4096,gpu_max_samples=4;
 static GLenum hdr_fmt = GL_RGBA16F, bloom_fmt = GL_R11F_G11F_B10F;
 #define NB 6
 
@@ -61,7 +69,7 @@ static GLuint compile(GLenum type, const char *body)
     if (!ok) {
         char log[2048];
         glGetShaderInfoLog(s, sizeof log, NULL, log);
-        fprintf(stderr, "shader error (%s):\n%s\n", type == GL_VERTEX_SHADER ? "vs" : "fs", log);
+        RLOG("shader error (%s): %s\n", type == GL_VERTEX_SHADER ? "vs" : "fs", log);
         int line = 1;
         for (char *c = src; *c; c++) {
             if (c == src || c[-1] == '\n') fprintf(stderr, "%3d ", line++);
@@ -85,7 +93,7 @@ GLuint r_program(const char *vs, const char *fs)
     if (!ok) {
         char log[2048];
         glGetProgramInfoLog(p, sizeof log, NULL, log);
-        fprintf(stderr, "link error:\n%s\n", log);
+        RLOG("link error: %s\n", log);
         exit(1);
     }
     glDeleteShader(a);
@@ -205,10 +213,12 @@ static const char *FS_COMMON = GLSL(
         vec3 c = mix(uHor, uTop, pow(max(h, 0.0), 0.5));
         if (d.y < 0.0) c = mix(uHor, uHor * 0.5, clamp(-d.y * 3.0, 0.0, 1.0));
         float s = max(dot(d, uSunDir), 0.0);
-        c += uSunGlow * (pow(max(s, 0.0), 6.0) * 0.12 + pow(max(s, 0.0), 40.0) * 0.6);
+        c += uSunGlow * (pow(max(s, 0.0), 6.0) * 0.18 + pow(max(s, 0.0), 40.0) * 0.75);
+        float horizon=pow(max(0.0,1.0-abs(d.y)),9.0);c+=uSunGlow*horizon*.045;
         return c;
     }
     float shadow_at(vec3 p, vec3 n, float ndl) {
+        if(uShInfo.w<0.5)return 1.0;
         float k = uShInfo.x;
         vec3 q = p + n * k * 1.8 + uLDir * k * 0.6;
         vec3 c = (uLVP * vec4(q, 1.0)).xyz * 0.5 + 0.5;
@@ -299,7 +309,7 @@ static const char *FS_WORLD = GLSL(
         if (leaf) ao = mix(0.5, 1.0, clamp(vSeed, 0.0, 1.0));
         vec3 emis = vec3(0.0);
         vec3 direct = uLCol * ndl * sh;
-        if (leaf) { direct += uLCol * sh * 0.35 * max(dot(-N, uLDir), 0.0); amb *= 1.35; }
+        if (leaf) { direct += uLCol * sh * 0.45 * max(dot(-N, uLDir), 0.0); amb *= 1.35; }
 
         if ((fl & 1) != 0) {
             vec2 cell = floor(vUV * uCells[ly]);
@@ -741,7 +751,7 @@ static bool fbo_bad;
 static void fbo_check(const char *what)
 {
     GLenum s = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    if (s != GL_FRAMEBUFFER_COMPLETE) { fprintf(stderr, "framebuffer %s incomplete: 0x%x\n", what, s); fbo_bad = true; }
+    if (s != GL_FRAMEBUFFER_COMPLETE) { RLOG("framebuffer %s incomplete: 0x%x\n", what, s); fbo_bad = true; }
 }
 
 static void free_targets(void)
@@ -762,6 +772,7 @@ static void make_targets(int w, int h)
     // some phones list float targets but can't multisample them: drop to 8 bits, then to no MSAA
     if (fbo_bad && (hdr_fmt != GL_RGBA8 || bloom_fmt != GL_RGBA8)) { hdr_fmt = bloom_fmt = GL_RGBA8; fbo_bad = false; make_targets_once(w, h); }
     if (fbo_bad && MSAA > 1) { MSAA = 1; fbo_bad = false; make_targets_once(w, h); }
+    if(fbo_bad){free_targets();render_scale=fmaxf(.40f,render_scale*.70f);w=(int)(w*.70f);h=(int)(h*.70f);fbo_bad=false;make_targets_once(w<16?16:w,h<16?16:h);}
 }
 
 static void make_targets_once(int w, int h)
@@ -772,11 +783,11 @@ static void make_targets_once(int w, int h)
     glBindFramebuffer(GL_FRAMEBUFFER, T.msaa_fbo);
     glGenRenderbuffers(1, &T.msaa_col);
     glBindRenderbuffer(GL_RENDERBUFFER, T.msaa_col);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, MSAA, hdr_fmt, w, h);
+    if(MSAA>1)glRenderbufferStorageMultisample(GL_RENDERBUFFER,MSAA,hdr_fmt,w,h);else glRenderbufferStorage(GL_RENDERBUFFER,hdr_fmt,w,h);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, T.msaa_col);
     glGenRenderbuffers(1, &T.msaa_depth);
     glBindRenderbuffer(GL_RENDERBUFFER, T.msaa_depth);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, MSAA, GL_DEPTH_COMPONENT24, w, h);
+    if(MSAA>1)glRenderbufferStorageMultisample(GL_RENDERBUFFER,MSAA,GL_DEPTH_COMPONENT24,w,h);else glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,w,h);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, T.msaa_depth);
     fbo_check("msaa");
 
@@ -821,7 +832,8 @@ static void make_shadow_map(void)
     GLenum none = GL_NONE;
     glDrawBuffers(1, &none);
     glReadBuffer(GL_NONE);
-    fbo_check("shadow");
+    shadow_ready=glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+    if(!shadow_ready)RLOG("shadow allocation failed at %d\n",SH_SIZE);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);   // left bound, the live window drew into the shadow map
 }
 
@@ -840,14 +852,22 @@ void render_init(void)
     const char *ver = "#version 330 core\n";
 #endif
     if (getenv("LONGROAD_LDR")) { hdr_fmt = GL_RGBA8; bloom_fmt = GL_RGBA8; }
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE,&gpu_max_tex);glGetIntegerv(GL_MAX_SAMPLES,&gpu_max_samples);
     if (quality == 0) { SH_SIZE = 1536; MSAA = 2; render_scale = 0.72f; }
     else if (quality == 1) { SH_SIZE = 2048; MSAA = 4; render_scale = 0.85f; }
+#ifdef PLATFORM_ANDROID
+    // High keeps every material/lighting feature. Allocate less GPU memory on phones.
+    SH_SIZE=quality==0?1024:quality==1?1536:2048;MSAA=quality==0?1:2;
+    hdr_fmt=bloom_fmt=GL_RGBA8;
+    render_scale=quality==0?.72f:quality==1?.85f:1;
+#endif
+    if(SH_SIZE>gpu_max_tex)SH_SIZE=gpu_max_tex;if(MSAA>gpu_max_samples)MSAA=gpu_max_samples;if(MSAA<1)MSAA=1;
     int n = snprintf(prelude, sizeof prelude,
         "%sconst int L_PALM = %d, L_LEAF = %d, L_GRASS = %d, L_DETAIL = %d, L_SAND = %d, L_ASPHALT = %d, L_SIDEWALK = %d, L_QUAY = %d, L_SNOW = %d;\n", ver,
         L_PALM, L_LEAF, L_GRASS, L_DETAIL, L_SAND, L_ASPHALT, L_SIDEWALK, L_QUAY, L_SNOW);
     (void)n;
 
-    static char fs_world[16384], fs_glass[4096], fs_water[8192];
+    static char fs_world[32768], fs_glass[16384], fs_water[16384];
     static char dbg_body[16384];
     const char *world_body = FS_WORLD;
     if (getenv("DBG_WORLD")) {
@@ -865,7 +885,7 @@ void render_init(void)
     snprintf(fs_world, sizeof fs_world, "%s%s%s", common, FS_WORLD_FIX, world_body);
     snprintf(fs_glass, sizeof fs_glass, "%s%s", common, FS_GLASS);
     snprintf(fs_water, sizeof fs_water, "%s%s", common, FS_WATER);
-    static char fs_car[12288], fs_prop[8192], fs_char[8192], fs_sky[12288];
+    static char fs_car[32768], fs_prop[16384], fs_char[16384], fs_sky[32768];
     snprintf(fs_car, sizeof fs_car, "%s%s", common, FS_CAR);
     snprintf(fs_prop, sizeof fs_prop, "%s%s", common, FS_PROP);
     snprintf(fs_char, sizeof fs_char, "%s%s", common, FS_CHAR);
@@ -873,7 +893,7 @@ void render_init(void)
 
     pr_world = prog_make(VS_STATIC, fs_world);
     pr_glass = prog_make(VS_STATIC, fs_glass);
-    static char fs_auto[4096];
+    static char fs_auto[16384];
     // Link only mesh varyings; do not depend on driver elimination of unused static inputs.
     const char *glass_body=strstr(FS_GLASS,"out vec4 oCol;");
     snprintf(fs_auto,sizeof fs_auto,"%s\nin vec3 vPos; in vec3 vN; in vec4 vCol;\n%s",common,glass_body);
@@ -895,6 +915,7 @@ void render_init(void)
 
     glGenVertexArrays(1, &vao_empty);
     make_shadow_map();
+    while(!shadow_ready&&SH_SIZE>512){glDeleteTextures(1,&shadow_tex);glDeleteFramebuffers(1,&shadow_fbo);SH_SIZE/=2;make_shadow_map();}
 }
 
 void render_set_quality(int q)
@@ -989,7 +1010,7 @@ static void shadow_matrix(Vector3 center)
     c.y = floorf(c.y / texel) * texel;
     Matrix o = MatrixOrtho(c.x - SH_HALF, c.x + SH_HALF, c.y - SH_HALF, c.y + SH_HALF, -c.z - 400, -c.z + 400);
     S.lvp = MatrixMultiply(lv, o);
-    S.shinfo[0] = texel; S.shinfo[1] = 800; S.shinfo[2] = 1.0f / SH_SIZE; S.shinfo[3] = 1;
+    S.shinfo[0] = texel; S.shinfo[1] = 800; S.shinfo[2] = 1.0f / SH_SIZE; S.shinfo[3] = shadow_ready?1:0;
 }
 
 static void collect_lights(void)
@@ -1113,7 +1134,13 @@ void render_frame(int w, int h)
     w = (int)(ow * render_scale); h = (int)(oh * render_scale);
     if (w < 16) w = 16;
     if (h < 16) h = 16;
+#ifdef PLATFORM_ANDROID
+    // Bound high-resolution render targets without changing the display viewport.
+    float limit=fminf(1.0f,1920.0f/fmaxf(w,h));w=(int)(w*limit);h=(int)(h*limit);
+#endif
     if (w != T.w || h != T.h) make_targets(w, h);
+    w=T.w;h=T.h;
+    if(fbo_bad){glBindFramebuffer(GL_FRAMEBUFFER,fbo);glViewport(vp[0],vp[1],vp[2],vp[3]);glClearColor(.08f,.12f,.16f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);return;}
 
     // camera, with shake
     float sh = fx_shake_amount();
@@ -1147,7 +1174,7 @@ void render_frame(int w, int h)
     world_frame();
 
     // shadow pass
-    bool shadows = S.lcol.x + S.lcol.y + S.lcol.z > 0.02f;
+    bool shadows = shadow_ready&&S.lcol.x + S.lcol.y + S.lcol.z > 0.02f;
     if (shadows) {
         cur_pass = PASS_SHADOW;
         glBindFramebuffer(GL_FRAMEBUFFER, shadow_fbo);

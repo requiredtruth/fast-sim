@@ -1596,9 +1596,9 @@ static void upload(Seg *g)
         glGenBuffers(1, &g->ebo[part]);
         glBindVertexArray(g->vao[part]);
         glBindBuffer(GL_ARRAY_BUFFER, g->vbo[part]);
-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(b->nv + 1) * (GLsizeiptr)sizeof(Vtx), b->v, GL_STATIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)b->nv * (GLsizeiptr)sizeof(Vtx), b->v, GL_STATIC_DRAW);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ebo[part]);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(b->ni + 1) * 4, b->i, GL_STATIC_DRAW);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)b->ni * sizeof(*b->i), b->i, GL_STATIC_DRAW);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)0);
         glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vtx), (void *)12);
         glVertexAttribPointer(2, 3, GL_BYTE, GL_TRUE, sizeof(Vtx), (void *)20);

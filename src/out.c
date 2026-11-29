@@ -1,6 +1,7 @@
 // the sound card, without miniaudio: the mixer in audio.c fills 44.1 kHz stereo float blocks, this just plays them
 #include <stdlib.h>
 #include <string.h>
+#include <stdbool.h>
 
 #define FR 1024
 typedef void (*fill_fn)(float *out, unsigned frames);
@@ -46,9 +47,14 @@ int out_open(fill_fn f)
 }
 #elif defined(__ANDROID__)
 #include <aaudio/AAudio.h>
+#include <android/log.h>
+#include <stdatomic.h>
+#include <pthread.h>
+static atomic_bool reopening;
 static aaudio_data_callback_result_t acb(AAudioStream *s, void *u, void *data, int32_t frames)
 {
-    fill((float *)data, (unsigned)frames);
+    if(fill&&frames>0)fill((float *)data,(unsigned)frames);
+    else if(frames>0)memset(data,0,(size_t)frames*2*sizeof(float));
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 static AAudioStream *astream;
@@ -60,21 +66,23 @@ static int aopen(void)
     AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
     AAudioStreamBuilder_setChannelCount(b, 2);
     AAudioStreamBuilder_setSampleRate(b, 44100);
-    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_NONE);
+    AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
     AAudioStreamBuilder_setDataCallback(b, acb, NULL);
     AAudioStreamBuilder_setErrorCallback(b, aerr, NULL);
     aaudio_result_t r = AAudioStreamBuilder_openStream(b, &astream);
     AAudioStreamBuilder_delete(b);
-    if (r != AAUDIO_OK) return 0;
-    return AAudioStream_requestStart(astream) == AAUDIO_OK;
+    if(r!=AAUDIO_OK){__android_log_print(ANDROID_LOG_WARN,"LongRoad","AAudio open failed: %d",r);astream=NULL;return 0;}
+    if(AAudioStream_getFormat(astream)!=AAUDIO_FORMAT_PCM_FLOAT||AAudioStream_getChannelCount(astream)!=2){AAudioStream_close(astream);astream=NULL;return 0;}
+    r=AAudioStream_requestStart(astream);if(r!=AAUDIO_OK){AAudioStream_close(astream);astream=NULL;return 0;}
+    __android_log_print(ANDROID_LOG_INFO,"LongRoad","AAudio started: %d Hz",AAudioStream_getSampleRate(astream));return 1;
 }
-#include <pthread.h>
-static void *areopen(void *u) { if (astream) { AAudioStream_close(astream); astream = NULL; } aopen(); return NULL; }
+static void *areopen(void *u) { AAudioStream *old=u;if(astream==old){astream=NULL;AAudioStream_close(old);aopen();}atomic_store(&reopening,false);return NULL; }
 static void aerr(AAudioStream *s, void *u, aaudio_result_t e)
 {
     // headphones pulled or the device changed: reopen from another thread, as AAudio asks
     pthread_t t;
-    if (e == AAUDIO_ERROR_DISCONNECTED) pthread_create(&t, NULL, areopen, NULL);
+    if(e==AAUDIO_ERROR_DISCONNECTED&&!atomic_exchange(&reopening,true)){if(pthread_create(&t,NULL,areopen,s)==0)pthread_detach(t);else atomic_store(&reopening,false);}
 }
 int out_open(fill_fn f)
 {

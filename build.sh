@@ -125,10 +125,11 @@ build_android() {
     GAMEFLAGS=(-std=gnu11 -O2 -DNDEBUG -w -Isrc -I"$RAYLIB/src" -DGAME_VERSION="\"$VERSION\"")
     local work=build/apk
     rm -rf "$work" && mkdir -p "$work/lib"
-    for abi in arm64-v8a armeabi-v7a; do
+    for abi in arm64-v8a armeabi-v7a x86_64; do
         local triple cflags=""
         case $abi in
             arm64-v8a) triple=aarch64-linux-android$api ;;
+            x86_64) triple=x86_64-linux-android$api ;;
             armeabi-v7a) triple=armv7a-linux-androideabi$api; cflags="-mfpu=neon -mfloat-abi=softfp" ;;
         esac
         local cc="$tc/$triple-clang $cflags"

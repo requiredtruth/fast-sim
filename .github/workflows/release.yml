@@ -53,16 +53,34 @@ jobs:
             printf '%s' "$LONGROAD_SIGNING_KEY" | base64 -d > "$LONGROAD_KEYSTORE"
           fi
           bash build.sh android
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Android clean install and cold launch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash tools/android-smoke.sh
       - name: Check sizes
         run: |
-          cd dist && sha256sum LongRoad* > SHA256SUMS.txt && ls -l
-          total=$(find . -type f -printf '%s\n' | awk '{t+=$1} END {print t}')
+          cd dist && sha256sum LongRoad.apk LongRoad.html LongRoad-linux-x64.tar.gz LongRoad-windows-x64.zip > SHA256SUMS.txt && ls -l
+          total=$(stat -c '%s' LongRoad.apk LongRoad.html LongRoad-linux-x64.tar.gz LongRoad-windows-x64.zip | awk '{t+=$1} END {print t}')
           echo "total $total bytes"
           [[ $total -lt 100000000 ]]
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: LongRoad
-          path: dist/*
+          path: |
+            dist/*
+            build/android-smoke.log
       - name: Publish the release
         if: github.ref == 'refs/heads/main'
         env:
@@ -70,4 +88,4 @@ jobs:
         run: |
           tag="$(head -1 RELEASE)"
           if gh release view "$tag" > /dev/null 2>&1; then echo "release $tag exists"; exit 0; fi
-          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Long Road $tag" --notes-file RELEASE-NOTES.md
+          gh release create "$tag" dist/LongRoad.apk dist/LongRoad.html dist/LongRoad-linux-x64.tar.gz dist/LongRoad-windows-x64.zip dist/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Long Road $tag" --notes-file RELEASE-NOTES.md

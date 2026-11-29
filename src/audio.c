@@ -550,8 +550,8 @@ static float dc[2];
 // tones, generated at runtime. No downloaded music or recorded asset cost.
 static void road_music(float *dry){
     static double t;static float ph[4],lead_phase;static float gain;
-    const int chords[4][4]={{45,52,57,60},{41,48,53,57},{48,55,60,64},{43,50,55,59}};
-    float target=.13f*music_volume;gain+=(target-gain)*.025f;
+    const int chords[4][4]={{45,52,57,60},{41,48,53,57},{48,55,60,64},{43,50,55,62}};
+    float target=.18f*music_volume;gain+=(target-gain)*.025f;
     if(gain<.00005f)return;
     int chord=(int)(t/12)%4;float chord_t=fmod(t,12);
     float env=.35f+.65f*fminf(1,fminf(chord_t/1.2f,(12-chord_t)/1.2f));
