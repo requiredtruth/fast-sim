@@ -34,7 +34,7 @@ typedef struct {
 
 // ---- assets (procgen.c builds every mesh and clip from code)
 
-enum { CAR_SEDAN, CAR_HATCH, CAR_WAGON, CAR_PICKUP, CAR_SUV, CAR_VAN, CAR_JEEP, CAR_MUSCLE, CAR_TRUCK, CAR_RAIDER,
+enum { CAR_SEDAN, CAR_HATCH, CAR_WAGON, CAR_PICKUP, CAR_SUV, CAR_VAN, CAR_JEEP, CAR_MUSCLE, CAR_TRUCK, CAR_RAIDER, CAR_RV,
        CAR_MODELS };
 
 typedef struct {
@@ -442,6 +442,11 @@ int survive_demo_placement_commits(void);
 int survive_demo_preview_frames(void);
 void survive_demo_placement_fixture(void);
 bool survive_demo_has_item(int ci,int effect);
+bool survive_fluid_active(void);
+bool survive_source_available(int ci);
+bool survive_demo_fluid(int ci,Input *in);
+Vector3 survive_demo_approach(int ci);
+int survive_fluid_test(void);
 void survive_car_storage_reset(int ci);
 void survive_switch_car(int ci);
 int survive_object_test(void);

@@ -205,7 +205,7 @@ void new_game(uint32_t seed)
         s->visited = true;
         world_set_flag(world_key(s->seg, 15, 0));
     }
-    int ci = car_spawn(CAR_WAGON, car_at, car_yaw, AI_NONE);
+    int ci = car_spawn(demo_active?CAR_RV:CAR_WAGON, car_at, car_yaw, AI_NONE);
     if (ci >= 0) {
         Car *c = &cars[ci];
         c->fuel = c->fuel_max * 0.55f;
@@ -451,7 +451,7 @@ int main(int argc, char **argv)
         // test mode: optionally play, then save a frame
         bool play = script != NULL;
         if (play) start_play();
-        if(play && !strcmp(script,"inspect") && survive_object_test()!=0){fprintf(stderr,"Object handling self-test failed\n");return 2;}
+        if(play && !strcmp(script,"inspect") && (survive_object_test()!=0||survive_fluid_test()!=0)){fprintf(stderr,"Object handling self-test failed\n");return 2;}
         if(play && (!strcmp(script,"cockpit") || !strcmp(script,"inspect"))) {
             for(int i=0;i<CAR_MODELS;i++) if(i!=CAR_RAIDER && (!car_models[i].cabin_glass.vaoId || !car_models[i].door[0].vaoId || !car_models[i].door[1].vaoId || !car_models[i].steering_wheel.vaoId)) {fprintf(stderr,"Missing interior mesh %d\n",i);return 2;}
             if(sv.home_car<0) return 2;

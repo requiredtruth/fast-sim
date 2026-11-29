@@ -1,3 +1,11 @@
+# Long Road v2.6.5 — RV, packing, and liquid handling
+
+- New procedural motorhome model with loading bay, bed, cabinetry and larger tank; demo starts in the RV.
+- Ray and reach obstruction checks for physical pickup, finite approach timeouts, and front-side cabinet approach points.
+- Cargo preview can aim at supported upper surfaces; packing prioritizes stable stacks and far floor corners; supports cannot be removed until upper items are removed.
+- Batch up to three pickups before loading, with individual placement confirmations; retain opening demo pickup sequence.
+- Finite persistent pump levels, timed fuel transfer into vehicles and timed can/bottle exchanges; dry or unusable sources are skipped. Transfers stop when moving away. Containers use full-unit exchanges, not yet arbitrary mixtures or fractional container contents.
+
 # Long Road v2.6.4 — Visible autoplay loading loop
 
 - Every demo opens with a real existing starter item beside the car: walk to it, aim and pick up, hold it, walk back, open the hatch, aim the green/white wireframe and confirm. No item creation or duplicate deposit.

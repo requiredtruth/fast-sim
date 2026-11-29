@@ -466,6 +466,21 @@ static void build_car(int id, CarSpec s)
         cm->trunk_hinge=V3(0,s.roof+.35f,bz0);
         cm->trunk_center=V3(0,y0+.14f,bz0+.70f);cm->trunk_width=2*W-.25f;cm->trunk_depth=1.20f;
         MB lid={0};mb_box(&lid,V3(-W,-s.roof-.24f+y0,-.025f),V3(W,0,.025f),rgba(0xc8c4bc,0));cm->trunk_lid=mb_upload(&lid);
+        if(id==CAR_RV){
+            // Motorhome living compartment with a rear loading bay, bed and cupboards forward.
+            float floor=y0+.14f;
+            cm->trunk_center=V3(0,floor,bz0+1.05f);cm->trunk_width=2*W-.32f;cm->trunk_depth=1.90f;
+            mb_box(&m,V3(-W+.08f,floor-.08f,bz0+.04f),V3(W-.08f,floor,bz1-.02f),rgba(0x817057,0));
+            mb_box(&m,V3(-W+.10f,floor,bz0+2.10f),V3(-.12f,floor+.35f,bz1-.10f),rgba(0x926d49,0));
+            mb_box(&m,V3(-W+.10f,floor+.35f,bz0+2.10f),V3(-.12f,floor+.52f,bz1-.10f),rgba(0xd9d3be,0));
+            mb_box(&m,V3(.50f,floor,bz0+2.15f),V3(W-.10f,floor+.86f,bz1-.10f),rgba(0x9b7955,0));
+            mb_box(&m,V3(.48f,floor+.86f,bz0+2.13f),V3(W-.08f,floor+.92f,bz1-.08f),rgba(0xddd2b8,0));
+            // Exterior motorhome side stripe and framed windows.
+            for(int sd=-1;sd<=1;sd+=2){float x=sd*(W+.061f);
+                mb_box(&m,V3(x-.012f,floor+.66f,bz0+.15f),V3(x+.012f,floor+.76f,bz1-.15f),rgba(0x387d78,0));
+                for(int k=0;k<2;k++){float z=bz0+.75f+k*1.35f;mb_box(&m,V3(x-.018f,floor+1.00f,z-.43f),V3(x+.018f,floor+1.50f,z+.43f),TRIM);mb_box(&m,V3(x-.025f,floor+1.05f,z-.38f),V3(x+.025f,floor+1.45f,z+.38f),rgba(0x52696c,0));}
+            }
+        }
         for (int k = 0; k < 5; k++) {
             float z = bz0 + (bz1 - bz0) * k / 4;
             for (int sd = -1; sd <= 1; sd += 2)
@@ -551,7 +566,7 @@ static void build_car(int id, CarSpec s)
     cm->wheel_pos[0] = V3(tx, s.wr, wz[0]); cm->wheel_pos[1] = V3(-tx, s.wr, wz[0]);
     cm->wheel_pos[2] = V3(tx, s.wr, wz[1]); cm->wheel_pos[3] = V3(-tx, s.wr, wz[1]);
     cm->wheel_r = s.wr;
-    cm->size = V3(s.width, s.roof, s.len);
+    cm->size = V3(s.width, s.roof+(id==CAR_RV?.35f:0), s.len);
     cm->seat = V3(0.36f * s.width / 1.9f, s.belt - 0.18f, (s.cab_z0 + s.cab_z1) * 0.5f + 0.05f);
     if (s.style == 9) { cm->seat = V3(0.36f, s.belt - 0.28f, s.cab_z0 + 0.5f); cm->eye=add(cm->seat,V3(0,.58f,0)); }
     cm->mass_kg = s.mass;
@@ -572,6 +587,7 @@ static void build_cars(void)
     build_car(CAR_JEEP,   (CarSpec){ 4.1f, 1.85f, 2.45f, 0.42f, 0.5f, 1.12f, 1.14f, 1.9f, -1.7f, 0.55f, 0.18f, 0.05f, 6, 1700 });
     build_car(CAR_MUSCLE, (CarSpec){ 4.75f, 1.88f, 2.8f, 0.34f, 0.24f, 0.8f, 0.86f, 1.32f, -1.15f, 0.55f, 0.6f, 0.65f, 7, 1550 });
     build_car(CAR_TRUCK,  (CarSpec){ 6.6f, 2.2f, 4.0f, 0.46f, 0.5f, 1.35f, 1.4f, 2.3f, 1.4f, 3.0f, 0.3f, 0.02f, 8, 4200 });
+    build_car(CAR_RV, (CarSpec){ 7.4f, 2.35f, 4.35f, .42f, .43f, 1.22f, 1.28f, 2.45f, 1.0f, 3.15f, .3f, .02f, 8, 3650 });
     build_car(CAR_RAIDER, (CarSpec){ 4.2f, 1.95f, 2.6f, 0.45f, 0.45f, 0.95f, 0.95f, 1.85f, -1.1f, 0.65f, 0.3f, 0.1f, 9, 1500 });
 }
 

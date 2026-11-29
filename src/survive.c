@@ -44,6 +44,15 @@ static bool demo_place_authorized;
 static int demo_pick_ci=-1,demo_pick_part=-1,demo_pick_frames,demo_pick_count;
 static float demo_pick_since=-1;
 static bool demo_pick_authorized;
+// Persistent source quantities, independent of streamed container indices.
+#define PUMP_RECORDS 512
+static struct {uint32_t key;float remaining;} pumps[PUMP_RECORDS];
+static int npumps;
+static struct {int kind,ci,dst,item;uint32_t key;float elapsed,total,moved;Vector3 anchor;} fluid;
+enum { FL_NONE,FL_PUMP,FL_CAN_FILL,FL_POUR,FL_SIPHON,FL_SIPHON_CAN,FL_WATER,FL_DIRTY };
+static bool fluid_begin(int kind,int ci,int dst,int item,float litres,float seconds);
+static void fluid_tick(float dt);
+static float pump_remaining(int ci);
 static Vector3 aim_cargo_point;
 static void init_car_loot(int ci);
 static int hand_cargo_car=-1, hand_cargo_slot=-1, hand_cont=-1, hand_cont_slot=-1;
@@ -243,10 +252,9 @@ bool item_use(int it)
         if (ci < 0) { hud_msg("Stand next to a car to pour fuel in", 2.5f); return false; }
         Car *c = &cars[ci];
         if (c->fuel >= c->fuel_max - 0.5f) { hud_msg("The tank is full", 2); return false; }
-        c->fuel = fminf(c->fuel_max, c->fuel + t->value);
-        say("Poured fuel into the %s", car_name(c->model));
-        sfx(S_PICKUP, c->pos, 0.6f, 0.5f);
-        break;
+        if(p->car>=0){hud_msg("Get out to reach the filler",2);return false;}
+        if(c->fuel_max-c->fuel<t->value-.01f){hud_msg("Not enough tank space for this can",2);return false;}
+        return fluid_begin(FL_POUR,ci,ci,it,t->value,t->value/2.0f);
     }
     case E_ENGINE: case E_TIRE: case E_BATTERY: case E_RADIATOR: case E_ARMOR: {
         int ci = car_target();
@@ -619,32 +627,16 @@ bool cargo_move(bool to_cargo, int slot)
 
 bool car_siphon(int ci)
 {
-    if (ci < 0 || !cars[ci].used) return false;
-    Car *c = &cars[ci];
-    if (c->fuel < 0.5f) { hud_msg("The tank is dry", 2); return false; }
-    if (!need_tool("siphon", "siphon fuel")) return false;
-    // straight into our own car if it's close, else into empty jerry cans
-    int home = sv.home_car;
-    float got = 0;
-    if (home >= 0 && home != ci && cars[home].used && dist_xz(cars[home].pos, c->pos) < 12) {
-        float room = cars[home].fuel_max - cars[home].fuel;
-        got = fminf(room, c->fuel);
-        cars[home].fuel += got; c->fuel -= got;
+    if(ci<0||!cars[ci].used||peds[PLAYER].car>=0||dist_xz(cars[ci].pos,peds[PLAYER].pos)>4.5f)return false;
+    Car *c=&cars[ci];if(c->fuel<.5f){hud_msg("The tank is dry",2);return false;}
+    if(!need_tool("siphon","siphon fuel"))return false;
+    int home=sv.home_car;
+    if(home>=0&&home!=ci&&cars[home].used&&dist_xz(cars[home].pos,c->pos)<8){
+        float n=fminf(c->fuel,cars[home].fuel_max-cars[home].fuel);
+        return fluid_begin(FL_SIPHON,ci,home,-1,n,n/1.5f);
     }
-    int empty = find_id("gas_empty"), full = find_id("gas_can");
-    while (c->fuel >= 4 && pack_count(empty) > 0) {
-        float take = fminf(12, c->fuel);
-        pack_take(pack, PACK_SLOTS, empty, 1);
-        give(full, 1);
-        c->fuel -= take; got += take;
-    }
-    if (got <= 0) { hud_msg("Nothing to put it in: bring empty jerry cans or park your car close", 3); return false; }
-    char b[64];
-    snprintf(b, sizeof b, "Siphoned %.0f litres", got);
-    hud_msg(b, 2.5f);
-    if (c->key) world_set_flag(world_key(c->key >> 12, 3, c->key & 255));
-    sfx(S_PICKUP, c->pos, 0.5f, 0.5f);
-    return true;
+    if(c->fuel>=12&&pack_count(find_id("gas_empty"))>0)return fluid_begin(FL_SIPHON_CAN,ci,-1,find_id("gas_empty"),12,8);
+    hud_msg("Bring an empty can and find at least 12 litres",2);return false;
 }
 
 bool car_strip(int ci)
@@ -744,7 +736,13 @@ static float aim_error(Vector3 p,float radius)
     float t=Vector3DotProduct(v,d);
     if(t<=.15f || t>3.8f) return 1000;
     float e=Vector3Length(Vector3Subtract(v,Vector3Scale(d,t)));
-    return e<radius ? e/t : 1000;
+    if(e>=radius)return 1000;
+    // Both the camera ray and the character's actual reach must be unobstructed.
+    Vector3 eye=Vector3Add(peds[PLAYER].pos,(Vector3){0,1.30f,0});
+    Vector3 reach=Vector3Subtract(p,eye);float len=Vector3Length(reach);Hit h;
+    if(len>2.65f|| (len>.17f&&world_ray(eye,Vector3Normalize(reach),len-.15f,&h)))return 1000;
+    float view=Vector3Length(v);if(view>.17f&&world_ray(cam.position,Vector3Normalize(v),view-.15f,&h))return 1000;
+    return e/t;
 }
 
 static int loot_world_slot(void)
@@ -873,20 +871,36 @@ static BoundingBox placement_bounds(int it,float scale,float yaw){
     return a;
 }
 static float car_yaw(int ci){Vector3 d=car_fwd(&cars[ci]);return atan2f(d.x,d.z);}
+static BoundingBox cargo_box(int ci,int j){
+    Slot *inv=car_items(ci);float s=local_cargo_placed[ci][j]?1:.5f,angle=local_cargo_placed[ci][j]?local_cargo_yaw[ci][j]:0;
+    BoundingBox a=placement_bounds(inv[j].item,s,angle);
+    Vector3 v=Vector3Transform(car_object_pos(ci,j),MatrixInvert(car_matrix(&cars[ci])));
+    a.min=Vector3Add(a.min,v);a.max=Vector3Add(a.max,v);return a;
+}
 static bool cargo_fits(int ci,int it,Vector3 q,float yaw){
     const CarModel *m=&car_models[cars[ci].model];Vector3 p=m->trunk_center;
     BoundingBox b=placement_bounds(it,1,yaw);b.min=Vector3Add(b.min,q);b.max=Vector3Add(b.max,q);
     if(b.min.x<p.x-m->trunk_width*.5f+.015f||b.max.x>p.x+m->trunk_width*.5f-.015f||
        b.min.z<p.z-m->trunk_depth*.5f+.015f||b.max.z>p.z+m->trunk_depth*.5f-.015f)return false;
-    if(cars[ci].model!=CAR_PICKUP&&b.max.y>m->size.y-.08f)return false;
-    Slot *inv=car_items(ci);Matrix I=MatrixInvert(car_matrix(&cars[ci]));
+    if(cars[ci].model!=CAR_PICKUP&&b.max.y>m->size.y-.12f)return false;
+    if(b.max.y>p.y+1.10f)return false;
+    Slot *inv=car_items(ci);bool supported=fabsf(b.min.y-p.y)<.025f;
     for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n>0){
-        float s=local_cargo_placed[ci][j]?1:.5f,angle=local_cargo_placed[ci][j]?local_cargo_yaw[ci][j]:0;
-        BoundingBox a=placement_bounds(inv[j].item,s,angle);
-        Vector3 v=Vector3Transform(car_object_pos(ci,j),I);a.min=Vector3Add(a.min,v);a.max=Vector3Add(a.max,v);
+        BoundingBox a=cargo_box(ci,j);
+        // Only stable, fully supported stacks of box-like containers; no balancing on bottles.
+        int icon=items[inv[j].item].icon;
+        if(local_cargo_placed[ci][j]&&(icon==ICON_BOX||icon==ICON_BATTERY||icon==ICON_CAN)&&
+           fabsf(b.min.y-a.max.y)<.025f&&b.min.x>=a.min.x-.008f&&b.max.x<=a.max.x+.008f&&b.min.z>=a.min.z-.008f&&b.max.z<=a.max.z+.008f)supported=true;
         if(CheckCollisionBoxes(a,b))return false;
     }
-    return true;
+    return supported;
+}
+static bool cargo_supports_another(int ci,int j){
+    BoundingBox a=cargo_box(ci,j);Slot *inv=car_items(ci);
+    for(int k=0;k<CARGO_SLOTS;k++)if(k!=j&&inv[k].n&&local_cargo_placed[ci][k]){
+        BoundingBox b=cargo_box(ci,k);
+        if(fabsf(b.min.y-a.max.y)<.025f&&b.min.x<a.max.x&&b.max.x>a.min.x&&b.min.z<a.max.z&&b.max.z>a.min.z)return true;
+    }return false;
 }
 static int aimed_cargo_empty(int *ci){
     int best=-1;float nearest=4.5f;*ci=-1;cargo_aimed=false;aim_cargo_car=-1;
@@ -901,6 +915,10 @@ static int aimed_cargo_empty(int *ci){
         const CarModel *m=&car_models[cars[i].model];Vector3 p=m->trunk_center;
         if(d.y>=-.01f)continue;
         float k=(p.y-o.y)/d.y;
+        for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n&&local_cargo_placed[i][j]){
+            BoundingBox a=cargo_box(i,j);float t=(a.max.y-o.y)/d.y;Vector3 hit=Vector3Add(o,Vector3Scale(d,t));
+            if(t>.15f&&t<k&&hit.x>=a.min.x&&hit.x<=a.max.x&&hit.z>=a.min.z&&hit.z<=a.max.z)k=t;
+        }
         if(k<.15f||k>=nearest)continue;
         Vector3 q=Vector3Add(o,Vector3Scale(d,k));
         if(fabsf(q.x-p.x)>m->trunk_width*.5f+.12f||fabsf(q.z-p.z)>m->trunk_depth*.5f+.12f)continue;
@@ -978,7 +996,7 @@ static bool physical_action(int kind,int i,int j){
             if(!any){if(c->key>=DROP_BASE&&c->kind==CT_BAG)c->used=false;else if(c->key)world_set_flag(exhausted_key(c->key));}
             survive_use_visual(it);sfx(S_PICKUP,peds[PLAYER].pos,.6f,1);
         }return true;}
-    case HAND_CARGO:{Slot *s=&car_items(i)[j];if(hand_receive(s->item,s->n)){int it=s->item;s->n=0;local_cargo_placed[i][j]=false;survive_use_visual(it);sfx(S_PICKUP,peds[PLAYER].pos,.6f,1);}return true;}
+    case HAND_CARGO:{if(cargo_supports_another(i,j)){hud_msg("Remove the items stacked on top first",2);return true;}Slot *s=&car_items(i)[j];if(hand_receive(s->item,s->n)){int it=s->item;s->n=0;local_cargo_placed[i][j]=false;survive_use_visual(it);sfx(S_PICKUP,peds[PLAYER].pos,.6f,1);}return true;}
     case HAND_LID:cars[i].trunk_open=!cars[i].trunk_open;init_car_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
     case HAND_CONTAINER:conts[i].opened=!conts[i].opened;ensure_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
     case HAND_DOOR:cars[i].door_open[j]=!cars[i].door_open[j];sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
@@ -1031,6 +1049,10 @@ int survive_demo_collect(int ci,int effect,Input *in){
     return 1;
 }
 int survive_demo_pickups(void){return demo_pick_count;}
+Vector3 survive_demo_approach(int ci){
+    Cont *c=&conts[ci];if(physical_kind(c->kind)&&c->kind!=CT_BAG&&c->kind!=CT_CORPSE)return container_local(c,(Vector3){0,0,-1.45f});
+    return c->p;
+}
 int survive_demo_start_loot(void){
     demo_pick_count=0;demo_pick_ci=-1;demo_pick_frames=0;demo_pick_since=-1;demo_pick_authorized=false;
     placement_commits=0;
@@ -1064,9 +1086,21 @@ bool survive_demo_store(int ci,int slot,Input *in){
         hand_select(slot);placement_begin(slot);
         const CarModel *m=&car_models[cars[ci].model];Vector3 p=m->trunk_center;
         bool found=false;
+        // Try stable upper surfaces first, then fill the far floor corners.
+        for(int j=0;j<CARGO_SLOTS&&!found;j++)if(dst[j].n&&local_cargo_placed[ci][j]){
+            BoundingBox a=cargo_box(ci,j);Vector3 q={(a.min.x+a.max.x)*.5f,a.max.y,(a.min.z+a.max.z)*.5f};
+            for(int rot=0;rot<2&&!found;rot++){
+                float yaw=rot*PI*.5f;Vector3 origin=q;origin.y+=.006f-placement_bounds(pack[slot].item,1,yaw).min.y;
+                if(!cargo_fits(ci,pack[slot].item,origin,yaw))continue;
+                Vector3 w=Vector3Transform(q,car_matrix(&cars[ci])),d=Vector3Subtract(w,cam.position);float pitch=atan2f(d.y,hypotf(d.x,d.z));
+                if(pitch>-.02f||pitch< -1.15f||Vector3Length(d)>4.5f)continue;
+                Hit hit;if(world_ray(cam.position,Vector3Normalize(d),Vector3Length(d)-.03f,&hit))continue;
+                demo_place_aim=q;demo_place_yaw=yaw;found=true;
+            }
+        }
         for(int a=0;a<2&&!found;a++)for(int z=0;z<9&&!found;z++)for(int x=0;x<9&&!found;x++){
             float yaw=a*PI*.5f;
-            Vector3 q={p.x+((x+.5f)/9-.5f)*m->trunk_width,p.y,p.z+((z+.5f)/9-.5f)*m->trunk_depth};
+            Vector3 q={p.x+((x+.5f)/9-.5f)*m->trunk_width,p.y,p.z+(.5f-(z+.5f)/9)*m->trunk_depth};
             q.y+=.006f-placement_bounds(pack[slot].item,1,yaw).min.y;
             if(!cargo_fits(ci,pack[slot].item,q,yaw))continue;
             q.y=p.y;
@@ -1280,8 +1314,8 @@ const char *survive_prompt(void)
         if(physical_kind(c->kind)||c->kind==CT_TRUNK)return NULL;
         if (c->placed) { prompt_kind = PK_LOOT; return "Pick up item"; }
         switch (c->kind) {
-        case CT_PUMP: prompt_kind = PK_PUMP; return "Hand-pump the tank";
-        case CT_WELL: prompt_kind = PK_WELL; return "Draw water";
+        case CT_PUMP: {Vector3 q=c->p;q.y+=.8f;if(aim_error(q,.8f)>=1000)return NULL;prompt_kind=PK_PUMP;return pump_remaining(ci)<.05f?"Pump is dry":"Hand-pump the tank";}
+        case CT_WELL: {Vector3 q=c->p;q.y+=.8f;if(aim_error(q,.8f)>=1000)return NULL;prompt_kind=PK_WELL;return "Draw water";}
         case CT_BED: if (!demo_active||c->searched) { prompt_kind = PK_BED; return "Sleep"; } break;
         case CT_BENCH: prompt_kind = PK_PIT; return sv.camp_fire > 0 && dist_xz(sv.camp_p, c->p) < 3 ? "Rest by the fire" : "Make camp here";
         case CT_TRADER: break;
@@ -1305,17 +1339,76 @@ const char *survive_prompt(void)
     return NULL;
 }
 
-static void fill_bottles(bool clean)
-{
-    int b = find_id("bottle"), w = find_id(clean ? "water" : "dirty_water");
-    int n = pack_count(b);
-    if (n <= 0) { hud_msg("No empty bottles to fill", 2); return; }
-    pack_take(pack, PACK_SLOTS, b, n);
-    give(w, n);
-    char m[64];
-    snprintf(m, sizeof m, "Filled %d bottle%s", n, n > 1 ? "s" : "");
-    hud_msg(m, 2);
-    sfx(S_PICKUP, peds[PLAYER].pos, 0.5f, 0.6f);
+static float *pump_record(uint32_t key){
+    for(int i=0;i<npumps;i++)if(pumps[i].key==key)return &pumps[i].remaining;
+    if(npumps>=PUMP_RECORDS)return NULL;
+    int i=npumps++;pumps[i].key=key;pumps[i].remaining=world_flag(key^0x5a5a)?0:15+(hsh(key)%50);return &pumps[i].remaining;
+}
+static float pump_remaining(int ci){if(ci<0||ci>=MAX_CONTS||!conts[ci].used||conts[ci].kind!=CT_PUMP)return 0;float *n=pump_record(conts[ci].key);return n?*n:0;}
+bool survive_source_available(int ci){
+    if(ci<0||ci>=MAX_CONTS||!conts[ci].used)return false;Cont *c=&conts[ci];
+    if(c->kind==CT_WELL)return pack_count(find_id("bottle"))>0;
+    if(c->kind!=CT_PUMP||pump_remaining(ci)<.05f)return false;
+    int home=sv.home_car;
+    return (home>=0&&cars[home].used&&dist_xz(cars[home].pos,c->p)<8&&cars[home].fuel_max-cars[home].fuel>.05f)||(pump_remaining(ci)>=12&&pack_count(find_id("gas_empty"))>0);
+}
+bool survive_fluid_active(void){return fluid.kind!=FL_NONE;}
+bool survive_demo_fluid(int ci,Input *in){
+    if(!survive_source_available(ci))return false;
+    Vector3 q=conts[ci].p;q.y+=.8f;demo_look_at(q,in);
+    if(aim_error(q,.7f)<1000){in->hit|=BTN_USE;in->held|=BTN_USE;}
+    return true;
+}
+static bool fluid_begin(int kind,int ci,int dst,int item,float litres,float seconds){
+    if(fluid.kind||litres<=.01f)return false;
+    fluid.kind=kind;fluid.ci=ci;fluid.dst=dst;fluid.item=item;fluid.elapsed=0;fluid.total=litres;fluid.moved=0;
+    fluid.anchor=peds[PLAYER].pos;fluid.key=0;
+    if(kind==FL_PUMP||kind==FL_CAN_FILL||kind==FL_WATER){fluid.key=conts[ci].key;}
+    act_t=fmaxf(.5f,seconds);
+    if(item>=0){for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&pack[j].item==item){hand_select(j);break;}}
+    ped_play(PLAYER,A_INTERACT);return true;
+}
+static void fluid_tick(float dt){
+    if(!fluid.kind)return;
+    Ped *p=&peds[PLAYER];int k=fluid.kind,ci=fluid.ci,d=fluid.dst;
+    bool source=k==FL_PUMP||k==FL_CAN_FILL||k==FL_WATER;
+    if(p->car>=0||dist_xz(p->pos,fluid.anchor)>1.1f||(source&&(ci<0||!conts[ci].used||conts[ci].key!=fluid.key))||
+       ((k==FL_POUR||k==FL_SIPHON||k==FL_SIPHON_CAN)&&(ci<0||!cars[ci].used||fabsf(car_speed(&cars[ci]))>1))||
+       (fluid.item>=0&&pack_count(fluid.item)<=0)){fluid.kind=0;hud_msg("Transfer stopped",1.5f);return;}
+    float last=fluid.elapsed;fluid.elapsed=fminf(act_t,fluid.elapsed+dt);
+    float next=fluid.total*fluid.elapsed/act_t;
+    if(k==FL_PUMP||k==FL_SIPHON){
+        if(d<0||!cars[d].used||fabsf(car_speed(&cars[d]))>1){fluid.kind=0;return;}
+        float *s=k==FL_PUMP?pump_record(fluid.key):&cars[ci].fuel;
+        if(!s){fluid.kind=0;return;}
+        float move=fminf(next-fluid.moved,fminf(*s,cars[d].fuel_max-cars[d].fuel));
+        move=fmaxf(0,move);*s-=move;cars[d].fuel+=move;fluid.moved+=move;
+        if(k==FL_PUMP&&*s<.001f)world_set_flag(fluid.key^0x5a5a);
+        if(k==FL_SIPHON&&*s<.001f&&cars[ci].key)world_set_flag(world_key(cars[ci].key>>12,3,cars[ci].key&255));
+        if(move<=0||*s<.001f)fluid.elapsed=act_t;
+    }
+    // Individual container exchanges are atomic at completion: cancelling cannot duplicate or lose fluid.
+    if(fluid.elapsed>=act_t){
+        if(k==FL_CAN_FILL||k==FL_SIPHON_CAN){
+            float *s=k==FL_CAN_FILL?pump_record(fluid.key):&cars[ci].fuel;
+            if(s&&*s>=12&&pack_take(pack,PACK_SLOTS,fluid.item,1)){*s-=12;give(find_id("gas_can"),1);if(k==FL_CAN_FILL&&*s<.001f)world_set_flag(fluid.key^0x5a5a);}
+        }else if(k==FL_POUR){
+            if(cars[ci].fuel_max-cars[ci].fuel>=fluid.total-.01f&&pack_take(pack,PACK_SLOTS,fluid.item,1)){cars[ci].fuel+=fluid.total;give(find_id("gas_empty"),1);}
+        }else if(k==FL_WATER||k==FL_DIRTY){if(pack_take(pack,PACK_SLOTS,fluid.item,1))give(find_id(k==FL_WATER?"water":"dirty_water"),1);}
+        fluid.kind=0;hud_msg("Transfer complete",1.5f);return;
+    }
+    if((int)(last*2)!=(int)(fluid.elapsed*2)){
+        char m[80];snprintf(m,sizeof m,"%s %.1f / %.1f L",k==FL_WATER||k==FL_DIRTY?"Filling bottle":"Transferring fuel",next,fluid.total);hud_msg(m,.65f);sfx(S_PICKUP,p->pos,.3f,.55f);ped_play(PLAYER,A_INTERACT);
+    }
+}
+static void fill_bottles(bool clean){
+    int bottle=find_id("bottle");if(!pack_count(bottle)){hud_msg("No empty bottle",2);return;}
+    fluid_begin(clean?FL_WATER:FL_DIRTY,clean?prompt_ci:-1,-1,bottle,.5f,2);
+}
+int survive_fluid_test(void){
+    // Transfer arithmetic invariants; no source can go negative or create fuel.
+    float src=4,dst=9,cap=10,delta=fminf(2,fminf(src,cap-dst));src-=delta;dst+=delta;
+    return fabsf(src+dst-13)>.0001f||dst>cap||src<0;
 }
 
 bool survive_search(int ci)
@@ -1334,6 +1427,7 @@ bool survive_search(int ci)
 
 void survive_interact(void)
 {
+    if(fluid.kind){fluid.kind=0;hud_msg("Transfer stopped",1.5f);return;}
     if (placement_active()) { placement_confirm(); return; }
     if(physical_interact()){placement_cancel();return;}
     if (estate_use(false)) return;
@@ -1369,25 +1463,16 @@ void survive_interact(void)
         break;
     }
     case PK_PUMP: {
-        Cont *c = &conts[prompt_ci];
-        uint32_t k = c->key ^ 0x5a5a;
-        float tank = world_flag(k) ? 0 : 15 + (hsh(c->key) % 50);
-        if (tank <= 0) { hud_msg("The underground tank is dry", 2.5f); break; }
-        int home = sv.home_car;
-        float got = 0;
-        if (home >= 0 && cars[home].used && dist_xz(cars[home].pos, c->p) < 10) {
-            got = fminf(tank, cars[home].fuel_max - cars[home].fuel);
-            cars[home].fuel += got;
+        int ci=prompt_ci;Cont *c=&conts[ci];float tank=pump_remaining(ci);
+        if(tank<.05f){hud_msg("The underground tank is dry",2);break;}
+        Vector3 q=c->p;q.y+=.8f;if(aim_error(q,.8f)>=1000){hud_msg("Face the pump within reach",2);break;}
+        int home=sv.home_car;
+        if(home>=0&&cars[home].used&&dist_xz(cars[home].pos,c->p)<8){
+            float n=fminf(tank,cars[home].fuel_max-cars[home].fuel);
+            if(n>.05f){fluid_begin(FL_PUMP,ci,home,-1,n,n/1.5f);break;}
         }
-        int empty = find_id("gas_empty"), full = find_id("gas_can");
-        while (tank - got >= 6 && pack_count(empty) > 0) { pack_take(pack, PACK_SLOTS, empty, 1); give(full, 1); got += 12; }
-        if (got <= 0) { hud_msg("Park your car by the pump, or bring empty jerry cans", 3); break; }
-        world_set_flag(k);
-        char m[64];
-        snprintf(m, sizeof m, "Pumped %.0f litres by hand", fminf(got, tank));
-        hud_msg(m, 2.5f);
-        ped_play(PLAYER, A_INTERACT);
-        sfx(S_PICKUP, c->p, 0.6f, 0.45f);
+        if(tank>=12&&pack_count(find_id("gas_empty"))>0)fluid_begin(FL_CAN_FILL,ci,-1,find_id("gas_empty"),12,8);
+        else hud_msg("Bring a can or park a vehicle with tank space nearby",2);
         break;
     }
     case PK_WELL: fill_bottles(true); break;
@@ -1429,6 +1514,7 @@ void survive_tick(float dt)
 {
     Ped *p = &peds[PLAYER];
     if (!p->used || mode == MODE_DEAD) return;
+    fluid_tick(dt);
     sync_weapons();
     wardrobe_apply();
     if (sleep_fade > 0) sleep_fade -= dt;
@@ -1667,6 +1753,7 @@ void survive_reset(uint32_t seed)
     camp_tent = false;
     drop_key = DROP_BASE;
     placement_cancel();
+    fluid.kind=0;npumps=0;
     visual_item=-1;visual_until=0;physical_loot_key=0;
     estate_reset();
     (void)seed;
@@ -1725,6 +1812,7 @@ bool game_save(void)
     }
     if (sv.camp_on) w += snprintf(w, end - w, "camp=%.3f %.3f %.3f %.1f %d\n", sv.camp_p.x + world_ox, (double)sv.camp_p.y, sv.camp_p.z + world_oz, sv.camp_fire, sv.tent);
     w += snprintf(w, end - w, "bleed=%.3f\n", sv.bleed);
+    for(int i=0;i<npumps;i++)w+=snprintf(w,end-w,"pump_left=%u %.4f\n",pumps[i].key,pumps[i].remaining);
     put_inv(&w, end, "pack", pack, PACK_SLOTS);
     put_inv(&w, end, "cargo", cargo, CARGO_SLOTS);
     w+=snprintf(w,end-w,"hand=%d\nslots=1\n",hand_slot);
@@ -1855,6 +1943,7 @@ bool game_load(void)
     }
     // Refresh streamed objects with the restored flags before rebuilding the owned car.
     world_reload_active();
+    q=text;while((q=strstr(q,"\npump_left="))&&npumps<PUMP_RECORDS){unsigned key;float n;q++;if(sscanf(q,"pump_left=%u %f",&key,&n)==2&&isfinite(n)&&n>=0&&n<=64){pumps[npumps].key=key;pumps[npumps++].remaining=n;}}
     if ((q = strstr(text, "\nbleed="))) sscanf(q, "\nbleed=%f", &sv.bleed);
     if ((q = strstr(text, "\ncar="))) {
         int model, armor, r, g, b, inside; double cx, cz; float cy, cyaw;

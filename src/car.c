@@ -28,14 +28,14 @@ static const Tune tune[CAR_MODELS] = {
     [CAR_SEDAN] = { 50, 5.0f, 1.10f }, [CAR_HATCH] = { 44, 4.6f, 1.10f }, [CAR_WAGON] = { 47, 4.5f, 1.10f },
     [CAR_PICKUP] = { 42, 4.2f, 1.02f }, [CAR_SUV] = { 44, 4.3f, 1.05f }, [CAR_VAN] = { 38, 3.6f, 1.00f },
     [CAR_JEEP] = { 40, 4.4f, 1.08f }, [CAR_MUSCLE] = { 58, 6.4f, 1.12f }, [CAR_TRUCK] = { 32, 2.8f, 0.95f },
-    [CAR_RAIDER] = { 52, 6.0f, 1.12f },
+    [CAR_RAIDER] = { 52, 6.0f, 1.12f }, [CAR_RV] = { 34, 2.8f, .95f },
 };
 // litres in the tank, fuel use multiplier, how well it copes off the asphalt (1 = like on the road)
-static const float tank[CAR_MODELS] = { 55, 42, 60, 80, 75, 70, 60, 65, 120, 45 };
-static const float thirst[CAR_MODELS] = { 1.0f, 0.75f, 1.0f, 1.3f, 1.25f, 1.2f, 1.1f, 1.45f, 1.8f, 1.15f };
-static const float rough[CAR_MODELS] = { 0.55f, 0.5f, 0.6f, 0.8f, 0.85f, 0.6f, 0.95f, 0.45f, 0.65f, 0.95f };
+static const float tank[CAR_MODELS] = { 55, 42, 60, 80, 75, 70, 60, 65, 120, 45, 110 };
+static const float thirst[CAR_MODELS] = { 1.0f, 0.75f, 1.0f, 1.3f, 1.25f, 1.2f, 1.1f, 1.45f, 1.8f, 1.15f, 1.65f };
+static const float rough[CAR_MODELS] = { 0.55f, 0.5f, 0.6f, 0.8f, 0.85f, 0.6f, 0.95f, 0.45f, 0.65f, 0.95f, .62f };
 static const char *names[CAR_MODELS] = { "Sedan", "Hatchback", "Station wagon", "Pickup", "SUV", "Van", "Jeep", "Muscle car",
-                                         "Box truck", "Raider buggy" };
+                                         "Box truck", "Raider buggy", "Motorhome RV" };
 const char *car_name(int m) { return m >= 0 && m < CAR_MODELS ? names[m] : "Car"; }
 float car_kmh(const Car *c) { return fabsf(car_speed(c)) * 3.6f; }
 
