@@ -525,7 +525,9 @@ int main(int argc, char **argv)
         }
         bool loop_test=play&&!strcmp(script,"loading");
         bool stack_test=play&&!strcmp(script,"stack");
-        bool placement_test=play&&(!strcmp(script,"placement")||loop_test||stack_test);
+        bool organize_test=play&&!strcmp(script,"organize");
+        bool placement_test=play&&(!strcmp(script,"placement")||loop_test||stack_test||organize_test);
+        if(organize_test){demo_active=true;new_game(seed?seed:42);start_play();}
         int placement_test_frames=0,placement_look_ticks=0;
         if(placement_test){
             if(sv.home_car<0)return 2;
@@ -539,6 +541,7 @@ int main(int argc, char **argv)
             extern float cam_yaw,cam_pitch;cam_yaw=atan2f(d.x,d.z)+1.0f;cam_pitch=-.1f;
             world_stream_all();demo_active=true;survive_demo_placement_fixture();
             if(stack_test){pack[0]=(Slot){item_find("cash"),30};}
+            if(organize_test){pack[0]=(Slot){item_find("water"),2};pack[1]=(Slot){item_find("beans"),2};pack[2]=(Slot){item_find("toolkit"),1};}
             camera_update(&(Input){0},DT);
             if(loop_test){c->trunk_open=false;c->trunk_angle=0;demo_reset();}
         }
@@ -586,7 +589,8 @@ int main(int argc, char **argv)
                 } else if(nav_test){
                     in=demo_nav_walk(nav_goal);
                 } else if(placement_test){
-                    if(!survive_demo_placement_commits()){if(loop_test)in=demo_control();else survive_demo_store(sv.home_car,0,&in);}
+                    if(organize_test){int n=survive_demo_placement_commits();if(n<3)survive_demo_store(sv.home_car,n,&in);}
+                    else if(!survive_demo_placement_commits()){if(loop_test)in=demo_control();else survive_demo_store(sv.home_car,0,&in);}
                     if(fabsf(in.lx)+fabsf(in.ly)>.001f)placement_look_ticks++;
                 } else if(trip_test){
                     in=demo_control();
@@ -614,7 +618,7 @@ int main(int argc, char **argv)
                 }
                 EndDrawing();
             }
-            if(placement_test&&survive_demo_placement_commits())break;
+            if(placement_test&&survive_demo_placement_commits()>=(organize_test?3:1))break;
             if(nav_test&&Vector3Distance(peds[PLAYER].pos,nav_goal)<.35f)break;
             if(trip_test&&road_s(cars[sv.home_car].pos)-trip_start>250)break;
         }
@@ -626,6 +630,7 @@ int main(int argc, char **argv)
         }
         if(placement_test){
             int count=0;for(int j=0;j<CARGO_SLOTS;j++)count+=cargo[j].n;
+            if(organize_test){if(survive_demo_placement_commits()!=3||count!=5||pack[0].n||pack[1].n||pack[2].n){fprintf(stderr,"RV organization regression failed: commits=%d items=%d\\n",survive_demo_placement_commits(),count);return 2;}fprintf(stderr,"RV organization regression PASS: three physical stacks, five units\\n");CloseWindow();return 0;}
             if(survive_demo_placement_commits()!=1||placement_test_frames<8||placement_look_ticks<10||pack[0].n!=0||count!=(stack_test?30:1)||(loop_test&&survive_demo_pickups()!=1)){fprintf(stderr,"Placement regression failed: commits=%d previews=%d look=%d held=%d cargo=%d\n",survive_demo_placement_commits(),placement_test_frames,placement_look_ticks,pack[0].n,count);return 2;}
             fprintf(stderr,"Placement regression PASS: %d preview frames and %d look ticks before one USE confirmation; physical pickups=%d\n",placement_test_frames,placement_look_ticks,survive_demo_pickups());
             if(stack_test)fprintf(stderr,"Stack regression PASS: 30 cash in one placement\\n");

@@ -456,6 +456,8 @@ int survive_demo_start_loot(void);
 bool survive_demo_store(int ci,int slot,Input *in);
 int survive_demo_placement_commits(void);
 int survive_demo_preview_frames(void);
+int survive_demo_build_count(void);
+bool survive_demo_build(int slot,Vector3 aim,Input *in);
 void survive_demo_placement_fixture(void);
 bool survive_demo_has_item(int ci,int effect);
 float survive_demo_loot_score(int ci,int effect,bool capacity);

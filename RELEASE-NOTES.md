@@ -1,1 +1,1 @@
-Reduced audio crackling with a larger buffered mixer, smooth underrun recovery and master volume control. A mostly bare RV with movable starter furniture, more usable cargo space, periodic organization, and seeded roadside furniture and supplies.
+Improved physical placement with ranked, collision-checked storage targets, clustered supplies, stable previews and bounded repositioning retries. Startup and periodic furniture/cargo organization, on-foot supply retrieval and maintenance, optional crafted campsite platform, and multi-stack RV regression testing.

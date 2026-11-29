@@ -65,3 +65,6 @@ Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serializ
 
 ## v2.6.13 implementation update
 - Whole-stack placement, supported world stacking, wall-mountable decorations/cabinets and independent audible music controls. See [ITEM-CATALOG.md](ITEM-CATALOG.md) for full built-in item inventory and reference-record mapping; exact appliance/component functionality remains work in progress.
+
+## v2.6.16
+- Ranked collision-aware cargo placement clusters like items and favors furniture against the sides. Camera alignment, rendered preview and normal USE confirmation remain required; failed placement changes stance or retains the object in hand. Startup loose furniture can be relocated; periodic sorting and physical supply retrieval for repairs/consumption are implemented. Optional construction uses a crafted floor panel and real ground placement. Full walkable living compartment, comprehensive functional appliances and extended autonomous gameplay verification remain open.
