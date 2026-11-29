@@ -8,7 +8,9 @@ float cam_yaw, cam_pitch = -0.12f;
 static const float foot_dist[3] = { 2.6f, 3.6f, 5.2f };
 static const float car_scale[3] = { 0.8f, 1.0f, 1.4f };
 
-static int dist_mode = 3; // eye-level on foot; three original chase distances remain
+static int dist_mode = 3;
+bool camera_cockpit(void) { Ped *p=&peds[PLAYER];return dist_mode==3 && p->used && p->state==PS_IN_CAR && p->car>=0 && p->car<MAX_CARS && cars[p->car].used; }
+// // eye-level on foot; three original chase distances remain
 bool camera_first_person(void) { return dist_mode == 3 && peds[PLAYER].used && peds[PLAYER].car < 0 && peds[PLAYER].state != PS_DEAD && peds[PLAYER].state != PS_RAGDOLL; }
 static float look_idle_s;
 static float aim_k, car_k, clip_d = 4;
@@ -85,6 +87,14 @@ static void car_cam(const Input *in, float dt, Vector3 *pos, Vector3 *tgt, float
     float heading = atan2f(car_fwd(c).x, car_fwd(c).z);
     if (!was_car) { car_yaw_s = cam_yaw; car_off = 0; car_poff = 0; back_view = false; }
 
+    if(camera_cockpit()){
+        if(!was_car){car_off=0;car_poff=0;}
+        car_off=Clamp(car_off-in->lx,-2.7f,2.7f);car_poff=Clamp(car_poff-in->ly,-.85f,.65f);
+        Vector3 eye=m->eye;Matrix M=car_matrix(c);
+        *pos=Vector3Transform(eye,M);
+        Vector3 d=Vector3RotateByQuaternion(look_dir(car_off,car_poff-.09f),c->rot);
+        *tgt=Vector3Add(*pos,Vector3Scale(d,20));cam_yaw=atan2f(d.x,d.z);cam_pitch=asinf(Clamp(d.y,-1,1));*fov=78;return;
+    }
     // lean toward where the car is really going when it slides
     float hdg = heading;
     float vh = hypotf(c->vel.x, c->vel.z);
@@ -175,7 +185,7 @@ void camera_update(const Input *in, float dt)
     was_car = incar;
     car_k += ((incar ? 1 : 0) - car_k) * (1 - expf(-6 * dt));
     if (!started) car_k = incar ? 1 : 0;
-    float k = car_k < 0.01f ? 0 : car_k > 0.99f ? 1 : car_k;
+    float k = dist_mode==3 ? (incar?1:0) : car_k < 0.01f ? 0 : car_k > 0.99f ? 1 : car_k;
     cam.position = Vector3Lerp(fp, cp, k);
     cam.target = Vector3Lerp(ft, ct, k);
     cam.up = (Vector3){ 0, 1, 0 };

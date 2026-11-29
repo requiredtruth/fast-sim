@@ -645,7 +645,7 @@ static const char *FS_FXAA = GLSL(
 
 // ---------------------------------------------------------------- state
 
-static Prog pr_world, pr_glass, pr_water, pr_car, pr_prop, pr_char, pr_sky;
+static Prog pr_world, pr_glass, pr_water, pr_car, pr_prop, pr_char, pr_sky, pr_auto_glass;
 static Prog pr_shw, pr_shmesh, pr_shskin;
 static Prog pr_bright, pr_down, pr_up, pr_compose, pr_fxaa;
 
@@ -864,6 +864,8 @@ void render_init(void)
 
     pr_world = prog_make(VS_STATIC, fs_world);
     pr_glass = prog_make(VS_STATIC, fs_glass);
+    // FS_GLASS uses the common position/normal/color varyings; unused static attributes are optimized out.
+    pr_auto_glass = prog_make(VS_MESH, fs_glass);
     pr_water = prog_make(VS_WATER, fs_water);
     pr_car = prog_make(VS_MESH, fs_car);
     pr_prop = prog_make(VS_MESH, fs_prop);
@@ -1110,7 +1112,7 @@ void render_frame(int w, int h)
         tgt = Vector3Add(tgt, Vector3Scale((Vector3){ sinf(tt * 67.0f + 3), sinf(tt * 77.0f + 4), sinf(tt * 61.0f + 5) }, sh * 0.12f));
     }
     r_view = MatrixLookAt(eye, tgt, cam.up);
-    r_proj = MatrixPerspective(cam.fovy * DEG2RAD, (float)ow / oh, 0.25f, 2400.0f);
+    r_proj = MatrixPerspective(cam.fovy * DEG2RAD, (float)ow / oh, camera_cockpit() || camera_first_person() ? .065f : .25f, 2400.0f);
     r_vp = MatrixMultiply(r_view, r_proj);
     Vector3 fwd = Vector3Normalize(Vector3Subtract(tgt, eye));
     r_cam_right = Vector3Normalize(Vector3CrossProduct(fwd, cam.up));
@@ -1195,6 +1197,7 @@ void render_frame(int w, int h)
     world_draw_part(GEO_WATER);
     use(&pr_glass);
     world_draw_part(GEO_GLASS);
+    cars_draw_glass();
     fx_draw(PASS_MAIN);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -1246,7 +1249,7 @@ static void set_model(Prog *p, Matrix xf)
 void draw_mesh(Mesh m, Matrix xf, Color tint, int mat)
 {
     if (!m.vaoId) return;
-    Prog *p = cur_pass == PASS_SHADOW ? &pr_shmesh : mat == MAT_CAR ? &pr_car : &pr_prop;
+    Prog *p = cur_pass == PASS_SHADOW ? &pr_shmesh : mat == MAT_CAR ? &pr_car : mat == MAT_AUTO_GLASS ? &pr_auto_glass : &pr_prop;
     use(p);
     set_model(p, xf);
     if (cur_pass == PASS_MAIN) glUniform4f(p->u[U_TINT], tint.r / 255.0f, tint.g / 255.0f, tint.b / 255.0f, tint.a / 255.0f);

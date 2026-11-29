@@ -631,6 +631,25 @@ bool car_claim(int ci)
 
 // ---------------------------------------------------------------- physical item targeting
 
+// Aim at a real side door rather than opening a text car panel.
+static int door_target(int *side) {
+    if(!camera_first_person() || demo_active) return -1;
+    Vector3 ray=Vector3Normalize(Vector3Subtract(cam.target,cam.position));
+    float best=.45f;int ci=-1;
+    for(int i=0;i<MAX_CARS;i++) if(cars[i].used && fabsf(car_speed(&cars[i]))<1 && dist_xz(cars[i].pos,peds[PLAYER].pos)<5){
+        Car *c=&cars[i];const CarModel *m=&car_models[c->model];
+        for(int j=0;j<2;j++) if(m->door[j].vaoId){
+            Vector3 h=m->door_hinge[j];h.z-=.5f;h.y+=.04f;
+            Vector3 w=Vector3Transform(h,car_matrix(c));
+            if(dist_xz(w,peds[PLAYER].pos)>2.1f) continue;
+            Vector3 v=Vector3Subtract(w,cam.position);float t=Vector3DotProduct(v,ray);
+            if(t<.15f || t>3) continue;
+            float e=Vector3Length(Vector3Subtract(v,Vector3Scale(ray,t)));
+            if(e<best){best=e;ci=i;*side=j;}
+        }
+    }
+    return ci;
+}
 static bool home_rear(void)
 {
     int i=sv.home_car;
@@ -822,7 +841,7 @@ static const char *ct_word[CT_COUNT] = { "shelf", "fridge", "crate", "locker", "
                                          "well", "bed", "fire pit", "trader", "body" };
 static char prompt_buf[64];
 static int prompt_kind, prompt_ci;   // what survive_interact will do
-enum { PK_NONE, PK_TRADE, PK_SEARCH, PK_PUMP, PK_WELL, PK_BED, PK_PIT, PK_CAR, PK_POND, PK_CAMP, PK_DEER, PK_LOOT, PK_PHYSICAL_LOOT, PK_PHYSICAL_CARGO, PK_TRUNK };
+enum { PK_NONE, PK_TRADE, PK_SEARCH, PK_PUMP, PK_WELL, PK_BED, PK_PIT, PK_CAR, PK_POND, PK_CAMP, PK_DEER, PK_LOOT, PK_PHYSICAL_LOOT, PK_PHYSICAL_CARGO, PK_TRUNK, PK_DOOR };
 
 int deer_near(Vector3 p, float r);    // raiders.c: a dead deer to butcher
 void deer_butcher(int d);
@@ -843,6 +862,8 @@ const char *survive_prompt(void)
         if(j>=0) { prompt_kind=PK_PHYSICAL_LOOT;prompt_ci=j;snprintf(prompt_buf,sizeof prompt_buf,"Take %s",items[loot_slots[j].item].name);return prompt_buf; }
         j=cargo_world_slot();
         if(j>=0) { prompt_kind=PK_PHYSICAL_CARGO;prompt_ci=j;snprintf(prompt_buf,sizeof prompt_buf,"Take %s",items[cargo[j].item].name);return prompt_buf; }
+        int side=0,ci=door_target(&side);
+        if(ci>=0){prompt_kind=PK_DOOR;prompt_ci=ci*2+side;return cars[ci].door_open[side]?"Close door":"Open door";}
         if(home_rear()){prompt_kind=PK_TRUNK;return cars[sv.home_car].trunk_open?"Close trunk":"Open trunk";}
     }
     int t = trader_near();
@@ -924,6 +945,7 @@ void survive_interact(void)
         else hud_msg("Pack is full",2);
         break;
     }
+    case PK_DOOR: {int ci=prompt_ci/2,j=prompt_ci%2;cars[ci].door_open[j]=!cars[ci].door_open[j];sfx(S_DOOR,p->pos,.6f,1);break;}
     case PK_TRUNK: cars[sv.home_car].trunk_open=!cars[sv.home_car].trunk_open; sfx(S_DOOR,p->pos,.6f,1); break;
     case PK_TRADE: trade_open(prompt_ci); break;
     case PK_SEARCH:
@@ -1127,7 +1149,7 @@ void survive_draw(int pass)
     estate_draw(pass);
     if(world_loot_live()) for(int j=0;j<8;j++) if(loot_slots[j].n>0) item_draw_scaled(loot_slots[j].item,world_loot_pos(j),loot_yaw,j==loot_world_slot(),.8f);
     int hc=sv.home_car;
-    if(hc>=0 && hc<MAX_CARS && cars[hc].used && cars[hc].trunk_open && car_models[cars[hc].model].trunk_width>0 && dist_xz(cars[hc].pos,cam.position)<30) {
+    if(hc>=0 && hc<MAX_CARS && cars[hc].used && (cars[hc].trunk_open || cars[hc].model==CAR_PICKUP) && car_models[cars[hc].model].trunk_width>0 && dist_xz(cars[hc].pos,cam.position)<30) {
         Vector3 f=car_fwd(&cars[hc]); float yaw=atan2f(f.x,f.z);
         int focus=cargo_world_slot();
         for(int j=0;j<CARGO_SLOTS;j++) if(cargo[j].n>0) item_draw_scaled(cargo[j].item,cargo_world_pos(j),yaw,j==focus,.42f);

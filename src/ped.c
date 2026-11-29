@@ -318,6 +318,7 @@ static void leave_car(int i, bool panic)
     p->vel = (Vector3){ c->vel.x * (spd > 7 ? 0.55f : 0.25f), 0, c->vel.z * (spd > 7 ? 0.55f : 0.25f) };
     p->yaw = car_yaw(c);
     if (c->driver == i) c->driver = -1;
+    if(spd<3) c->door_open[0]=true;
     p->car = -1;
     v->exit_cd = 0.5f;
     v->grounded = true; v->vy = 0; v->sit = 0;
@@ -380,6 +381,7 @@ static void board(int i)
     int d = c->driver;
     if (d >= 0 && d != i && peds[d].used) jack(d, ci);
     c->driver = i;
+    c->door_open[0]=false;
     p->car = ci;
     p->seat = 0;
     p->state = PS_IN_CAR;

@@ -450,6 +450,11 @@ int main(int argc, char **argv)
         // test mode: optionally play, then save a frame
         bool play = script != NULL;
         if (play) start_play();
+        if(play && !strcmp(script,"cockpit")) {
+            for(int i=0;i<CAR_MODELS;i++) if(i!=CAR_RAIDER && (!car_models[i].cabin_glass.vaoId || !car_models[i].door[0].vaoId || !car_models[i].door[1].vaoId || !car_models[i].steering_wheel.vaoId)) {fprintf(stderr,"Missing interior mesh %d\n",i);return 2;}
+            if(sv.home_car<0) return 2;
+            Ped *p=&peds[PLAYER];Car *c=&cars[sv.home_car];p->car=sv.home_car;p->state=PS_IN_CAR;c->driver=PLAYER;pv[PLAYER].sit=1;p->pos=c->pos;
+        }
         if (t_hours >= 0) day_hours = t_hours;
         if (t_km > 0 && sv.home_car >= 0) {
             Car *c = &cars[sv.home_car];
@@ -528,6 +533,7 @@ int main(int argc, char **argv)
                     cam.position.x, cam.position.y, cam.position.z, cam.target.x, cam.target.y, cam.target.z, ground_y(p->pos.x, p->pos.z));
             if (p->car >= 0) { Car *c = &cars[p->car]; Vector3 f = car_fwd(c); fprintf(stderr, "car %.1f %.1f %.1f fwd %.2f %.2f %.2f v %.1f fuel %.1f stalled %d\n", c->pos.x, c->pos.y, c->pos.z, f.x, f.y, f.z, car_speed(c), c->fuel, c->stalled); }
         }
+        if(play && !strcmp(script,"cockpit") && !camera_cockpit()) {fprintf(stderr,"Cockpit camera not active\n");return 2;}
         shot(shot_path);
         EndDrawing();
         CloseWindow();

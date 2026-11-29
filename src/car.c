@@ -1777,6 +1777,30 @@ static void car_lights(void)
     }
 }
 
+static Matrix door_matrix(const Car *c,int side) {
+    const CarModel *m=&car_models[c->model];Vector3 h=m->door_hinge[side];
+    return MatrixMultiply(MatrixMultiply(MatrixRotateY((side==0?-1:1)*c->door_angle[side]),MatrixTranslate(h.x,h.y,h.z)),car_matrix(c));
+}
+static Matrix trunk_matrix(const Car *c) {
+    const CarModel *m=&car_models[c->model];Vector3 h=m->trunk_hinge;
+    return MatrixMultiply(MatrixMultiply(MatrixRotateX(c->trunk_angle),MatrixTranslate(h.x,h.y,h.z)),car_matrix(c));
+}
+void cars_draw_glass(void) {
+    bool drawn[MAX_CARS]={0};
+    // Blend far-to-near, bounded to the nearby vehicles where transparent cabin detail matters.
+    for(int n=0;n<MAX_CARS;n++){
+        int best=-1;float far=0;
+        for(int i=0;i<MAX_CARS;i++) if(cars[i].used && !drawn[i]){
+            float d=Vector3DistanceSqr(cars[i].pos,cam.position);
+            if(d<450*450 && (best<0 || d>far)){far=d;best=i;}
+        }
+        if(best<0) break;
+        drawn[best]=true;Car *c=&cars[best];const CarModel *m=&car_models[c->model];
+        draw_mesh(m->cabin_glass,car_matrix(c),WHITE,MAT_AUTO_GLASS);
+        for(int j=0;j<2;j++) draw_mesh(m->door_glass[j],door_matrix(c,j),WHITE,MAT_AUTO_GLASS);
+        draw_mesh(m->trunk_glass,trunk_matrix(c),WHITE,MAT_AUTO_GLASS);
+    }
+}
 void cars_draw(int pass)
 {
 #ifdef CAR_TEST
@@ -1799,6 +1823,14 @@ void cars_draw(int pass)
         if (c->ai == AI_WRECK) tint = (Color){ 34, 32, 30, 255 };
         tint.a = (unsigned char)flags;
         draw_mesh(m->body, M, tint, MAT_CAR);
+        for(int j=0;j<2;j++) if(m->door[j].vaoId){
+            if(pass==PASS_MAIN) { if(fabsf(car_speed(c))>2.0f) c->door_open[j]=false; c->door_angle[j]+=((c->door_open[j]?1.22f:0)-c->door_angle[j])*fminf(1,GetFrameTime()*10); }
+            draw_mesh(m->door[j],door_matrix(c,j),tint,MAT_CAR);
+        }
+        if(m->steering_wheel.vaoId){Vector3 w=m->wheel_center;
+            Matrix sw=MatrixMultiply(MatrixMultiply(MatrixRotateZ(-c->steer*1.8f),MatrixRotateX(-.25f)),MatrixTranslate(w.x,w.y,w.z));
+            draw_mesh(m->steering_wheel,MatrixMultiply(sw,M),WHITE,MAT_CAR);
+        }
         if (m->trunk_lid.vaoId) {
             // Only advance the hinge once per rendered frame, not in the shadow pass.
             if(pass==PASS_MAIN) c->trunk_angle += ((c->trunk_open ? 1.35f : 0)-c->trunk_angle)*fminf(1,GetFrameTime()*9);

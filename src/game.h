@@ -39,7 +39,9 @@ enum { CAR_SEDAN, CAR_HATCH, CAR_WAGON, CAR_PICKUP, CAR_SUV, CAR_VAN, CAR_JEEP, 
 
 typedef struct {
     Mesh body;            // colors.rgb albedo, colors.a = CM_* material
-    Mesh trunk_lid;       // separate hinged procedural panel (where supported)
+    Mesh trunk_lid, trunk_glass;
+    Mesh cabin_glass, door[2], door_glass[2], steering_wheel;
+    Vector3 door_hinge[2], eye, wheel_center;
     Vector3 trunk_hinge, trunk_center;
     float trunk_width, trunk_depth;
     Mesh wheel;           // one wheel, centred on its axle, axle along x, outer face +x
@@ -221,6 +223,8 @@ typedef struct {
     bool armor, stalled, owned;
     bool trunk_open;
     float trunk_angle;
+    bool door_open[2];
+    float door_angle[2];
     int cargo;             // inventory slot block for this car, -1 none
     uint32_t key;          // stable id for wrecks placed by the world
 } Car;
@@ -235,6 +239,7 @@ Vector3 car_fwd(const Car *c);
 float car_speed(const Car *c);
 void cars_tick(float dt);
 void cars_draw(int pass);
+void cars_draw_glass(void);
 int  car_near(Vector3 p, float r);
 bool cars_push(Vector3 *p, float radius);
 void car_drive_to(int c, Vector3 target, float speed_ms, bool reckless);
@@ -276,6 +281,7 @@ enum { ROLE_DRIFTER, ROLE_TRADER, ROLE_RAIDER, ROLE_HITCHER };
 extern Ped peds[MAX_PEDS];
 extern Camera3D cam;
 bool camera_first_person(void);
+bool camera_cockpit(void);
 extern Mesh fp_hand_mesh;
 void drone_cmd(const char *cmd, const float *v);
 void debug_parse(const char *list);
@@ -478,7 +484,7 @@ void fx_reset(void);
 // ---- rendering (render.c)
 
 enum { PASS_SHADOW, PASS_MAIN };
-enum { MAT_WORLD, MAT_CAR, MAT_PROP };
+enum { MAT_WORLD, MAT_CAR, MAT_PROP, MAT_AUTO_GLASS };
 
 void render_init(void);
 void render_frame(int w, int h);

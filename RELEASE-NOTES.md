@@ -1,3 +1,11 @@
+# v2.5.0 — Hollow procedural vehicle cabins
+
+- Rebuilt enclosed vehicle cabins with visible interiors, separate glass with reflected sky, actual door openings and hinged driver/passenger doors. Aim at a side door and tap USE to open or close it.
+- CAM's default mode now provides a driver's-eye view on entry. Look around the cabin, see the seats, dashboard, gear lever and steering wheel, which follows steering input. All chase cameras remain available.
+- Added hinged rear glass hatches to hatchbacks, wagons, SUVs, vans and jeeps, an opening cargo truck panel, and recessed pickup beds. Existing sedan/muscle lids and cargo inventory are retained.
+- Added a deterministic desktop cockpit screenshot scenario (`--play cockpit --shot cockpit.png --at 0.5`) with interior mesh and camera assertions.
+- All geometry is generated in code with shared meshes per vehicle model. No imported models or textures. Loose cargo still uses the shared inventory slots; not full rigid-body simulation. No feature removals intended.
+
 # First-person hands-on scavenging (v2.4.0)
 
 - Eye-level walking is the default; CAM cycles the original chase perspectives. Added walking CAM control and crosshair on Android.

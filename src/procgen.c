@@ -192,6 +192,8 @@ static int face_kind(int e)
 }
 
 static int open_rear_sections;
+static bool cabin_cut, omit_rear_cap;
+static float cut_z0,cut_z1,door_z0,door_z1;
 static void loft(MB *m, const St *st, int n, FaceCol fc, RGBA capf, RGBA capb)
 {
     Vector3 in = V3(0, (st[0].y0 + st[0].y1) * 0.5f, (st[0].z + st[n - 1].z) * 0.5f);
@@ -201,6 +203,9 @@ static void loft(MB *m, const St *st, int n, FaceCol fc, RGBA capf, RGBA capb)
         Vector3 inner = V3(0, (st[s].y0 + st[s].y1 + st[s + 1].y0 + st[s + 1].y1) * 0.25f, (st[s].z + st[s + 1].z) * 0.5f);
         for (int e = 0; e < 8; e++) {
             if (s < open_rear_sections && e == 4) continue;
+            float midz=(st[s].z+st[s+1].z)*.5f;
+            if(cabin_cut && midz>cut_z0 && midz<cut_z1 && e==4) continue;
+            if(cabin_cut && midz>door_z0 && midz<door_z1 && (e==2 || e==3 || e==5 || e==6)) continue;
             int f = (e + 1) & 7;
             // edge e runs from point e to e+1
             int kind = face_kind(e == 3 ? 3 : e == 4 ? 4 : e == 5 ? 5 : e);
@@ -209,6 +214,7 @@ static void loft(MB *m, const St *st, int n, FaceCol fc, RGBA capf, RGBA capb)
     }
     (void)in;
     for (int e = 0; e < 2; e++) {
+        if(!e && omit_rear_cap) continue;
         const St *s = e ? &st[n - 1] : &st[0];
         Vector3 p[8]; sect(s, p);
         Vector3 c = V3(0, (s->y0 + s->y1) * 0.5f, s->z + (e ? -1 : 1));
@@ -279,6 +285,113 @@ static void lamp(MB *m, float x, float y, float z, float hw, float hh, float d, 
     mb_box(m, V3(x - hw, y - hh, z - d), V3(x + hw, y + hh, z + d), c);
 }
 
+static int insert_station(St *out,int n,float z) {
+    for(int i=0;i<n-1;i++) if(z>out[i].z+.001f && z<out[i+1].z-.001f) {
+        St a=out[i],b=out[i+1];float t=(z-a.z)/(b.z-a.z);
+        memmove(out+i+2,out+i+1,(n-i-1)*sizeof(St));
+        out[i+1]=(St){z,Lerp(a.hw,b.hw,t),Lerp(a.y0,b.y0,t),Lerp(a.y1,b.y1,t),Lerp(a.ch,b.ch,t)};
+        return n+1;
+    }
+    return n;
+}
+static void cabin_shell(MB *m,St *st,int n,float z0,float z1,float d0,float d1) {
+    St a[16]; memcpy(a,st,n*sizeof(St));
+    n=insert_station(a,n,z0);n=insert_station(a,n,z1);
+    n=insert_station(a,n,d0);n=insert_station(a,n,d1);
+    cabin_cut=true;cut_z0=z0;cut_z1=z1;door_z0=d0;door_z1=d1;
+    loft(m,a,n,fc_body,PAINT,PAINT);cabin_cut=false;
+}
+static void trim_rod(MB *m,Vector3 a,Vector3 b,float r,RGBA col) {
+    if(Vector3DistanceSqr(a,b)>.00001f) mb_cyl(m,a,b,r,r,6,col,col,true);
+}
+static void build_cabin(MB *m,CarModel *cm,CarSpec s,float d0,float d1) {
+    float W=s.width*.5f,yb=s.belt,top=s.roof,z0=s.cab_z0,z1=s.cab_z1;
+    float rear=fminf(z0+s.rear_rake,z1-.25f),front=fmaxf(z1-s.ws_rake,rear+.10f);
+    float wx=W-.10f,tx=W-.24f;
+    RGBA fabric=rgba(0x44433e,0),seatcol=rgba(0x65594a,0),dash=rgba(0x25272a,0),floorcol=rgba(0x34312d,0);
+    MB glass={0};
+    mb_box(m,V3(-tx,top-.065f,rear),V3(tx,top,front),PAINT);
+    mb_box(m,V3(-tx,top-.075f,rear),V3(tx,top-.062f,front),fabric);
+    Vector3 in=V3(0,yb,(z0+z1)*.5f);
+    mb_quad(&glass,V3(-wx,yb,z1),V3(wx,yb,z1),V3(tx,top-.06f,front),V3(-tx,top-.06f,front),GLASS,in);
+    bool hatch=s.style==1||s.style==2||s.style==4||s.style==5||s.style==6;
+    if(!hatch) mb_quad(&glass,V3(-tx,top-.06f,rear),V3(tx,top-.06f,rear),V3(wx,yb,z0),V3(-wx,yb,z0),GLASS,in);
+    for(int sd=-1;sd<=1;sd+=2){
+        int k=sd>0?0:1;float x=sd*wx,xt=sd*tx;
+        Vector3 a=V3(x,yb,z0),b=V3(xt,top-.04f,rear),c=V3(xt,top-.04f,front),d=V3(x,yb,z1);
+        trim_rod(m,b,c,.034f,PAINT);trim_rod(m,c,d,.035f,PAINT);trim_rod(m,a,b,.033f,PAINT);
+        float ry=top-.07f,rz=Clamp(d0,rear,front),fz=Clamp(d1,rear,front);
+        if(d0>z0+.12f) {
+            mb_quad(&glass,a,V3(x,yb,d0),V3(xt,ry,rz),b,GLASS,in);
+            trim_rod(m,V3(x,yb,d0),V3(xt,ry,rz),.027f,PAINT);
+        }
+        cm->door_hinge[k]=V3(sd*(W-.035f),yb,d1);
+        Vector3 h=cm->door_hinge[k];MB door={0},dg={0};
+        float len=d1-d0,low=s.ride+.10f-yb;
+        mb_box(&door,V3(-.045f,low,-len),V3(.045f,-.015f,0),PAINT);
+        mb_box(&door,V3(-.055f,low+.06f,-len+.045f),V3(.055f,-.04f,-.04f),fabric);
+        mb_box(&door,V3(-.075f,-.16f,-len*.72f),V3(.075f,-.085f,-len*.37f),TRIM);
+        mb_box(&door,V3(-.07f,-.09f,-len*.86f),V3(.07f,-.035f,-len*.70f),CHROME);
+        Vector3 v0=sub(V3(x,yb,d0),h),v1=sub(V3(x,yb,d1),h);
+        Vector3 v2=sub(V3(xt,ry,fz),h),v3=sub(V3(xt,ry,rz),h);
+        mb_quad(&dg,v0,v1,v2,v3,GLASS,V3(0,-1,0));
+        trim_rod(&door,v0,v3,.022f,TRIM);trim_rod(&door,v3,v2,.022f,TRIM);trim_rod(&door,v2,v1,.022f,TRIM);
+        cm->door[k]=mb_upload(&door);cm->door_glass[k]=mb_upload(&dg);
+    }
+    if(hatch) {
+        cm->trunk_hinge=V3(0,top-.045f,rear);
+        MB lid={0},lg={0};Vector3 h=cm->trunk_hinge;
+        Vector3 a=sub(V3(-tx,top-.06f,rear),h),b=sub(V3(tx,top-.06f,rear),h);
+        Vector3 c=sub(V3(wx,yb,z0),h),d=sub(V3(-wx,yb,z0),h);
+        mb_quad(&lg,a,b,c,d,GLASS,V3(0,-1,0));
+        trim_rod(&lid,a,b,.037f,PAINT);trim_rod(&lid,b,c,.039f,PAINT);trim_rod(&lid,c,d,.052f,PAINT);trim_rod(&lid,d,a,.039f,PAINT);
+        cm->trunk_lid=mb_upload(&lid);cm->trunk_glass=mb_upload(&lg);
+        cm->trunk_center=V3(0,s.ride+.14f,z0+.34f);
+        cm->trunk_width=2*(wx-.12f);cm->trunk_depth=.62f;
+    }
+    cm->cabin_glass=mb_upload(&glass);
+    float floor=s.ride+.08f;
+    mb_box(m,V3(-wx+.04f,floor,z0+.04f),V3(wx-.04f,floor+.055f,z1-.03f),floorcol);
+    float seatx=.36f*s.width/1.9f,sz=(z0+z1)*.5f+.05f;
+    float sy=fmaxf(floor+.17f,yb-.30f);
+    for(int sd=-1;sd<=1;sd+=2){
+        float x=sd*seatx;
+        mb_box(m,V3(x-.20f,floor+.04f,sz-.21f),V3(x+.20f,sy,sz+.23f),TRIM);
+        mb_ellipsoid(m,V3(x,sy+.025f,sz+.07f),V3(.225f,.09f,.27f),12,5,seatcol);
+        mb_obox(m,V3(x,sy+.24f,sz-.23f),V3(.22f,.26f,.075f),V3(1,0,0),Vector3Normalize(V3(0,1,-.16f)),Vector3Normalize(V3(0,.16f,1)),seatcol);
+        mb_ellipsoid(m,V3(x,sy+.53f,sz-.27f),V3(.14f,.10f,.07f),10,5,fabric);
+        if(z0<sz-.65f && s.style!=3 && s.style!=8 && s.style!=5) {
+            float rz=sz-.71f;
+            if(!hatch || rz>z0+.62f) {
+                mb_box(m,V3(x-.22f,floor+.10f,rz-.17f),V3(x+.22f,sy+.02f,rz+.23f),seatcol);
+                mb_box(m,V3(x-.22f,sy,rz-.23f),V3(x+.22f,sy+.40f,rz-.12f),fabric);
+            }
+        }
+    }
+    float dz=z1-.16f;
+    mb_box(m,V3(-wx+.03f,yb-.19f,dz-.18f),V3(wx-.03f,yb+.015f,z1-.025f),dash);
+    mb_box(m,V3(-wx+.08f,yb-.15f,dz-.20f),V3(-.12f,yb-.025f,dz-.17f),fabric);
+    mb_box(m,V3(-.13f,floor+.06f,sz-.16f),V3(.13f,yb-.22f,dz-.18f),dash);
+    mb_cyl(m,V3(0,yb-.22f,sz+.22f),V3(0,yb-.01f,sz+.25f),.022f,.018f,8,CHROME,CHROME,true);
+    mb_ellipsoid(m,V3(0,yb-.015f,sz+.25f),V3(.043f,.045f,.042f),10,5,TRIM);
+    float wy=yb+.015f,wz=dz-.32f;
+    cm->wheel_center=V3(seatx,wy,wz);
+    MB wheel={0};float r=.155f;
+    for(int j=0;j<24;j++){
+        float a=j*2*PI/24,b=(j+1)*2*PI/24;
+        trim_rod(&wheel,V3(r*cosf(a),r*sinf(a),0),V3(r*cosf(b),r*sinf(b),0),.019f,TRIM);
+    }
+    for(int j=0;j<3;j++){float a=(j*2*PI/3)+PI*.5f;trim_rod(&wheel,V3(0,0,0),V3(r*cosf(a),r*sinf(a),0),.022f,CHROME);}
+    mb_cyl(&wheel,V3(0,0,-.028f),V3(0,0,.027f),.049f,.049f,14,TRIM,TRIM,true);
+    cm->steering_wheel=mb_upload(&wheel);
+    for(int j=0;j<3;j++){
+        float x=seatx+(j-1)*.105f;
+        mb_cyl(m,V3(x,yb+.043f,dz-.18f),V3(x,yb+.043f,dz-.195f),.044f,.044f,16,CHROME,TRIM,true);
+        trim_rod(m,V3(x,yb+.043f,dz-.201f),V3(x+.023f,yb+.064f,dz-.201f),.004f,rgba(0xe5c8a0,0));
+    }
+    cm->eye=V3(seatx,fminf(top-.16f,fmaxf(yb+.27f,sy+.56f)),sz-.045f);
+}
+
 static void build_car(int id, CarSpec s)
 {
     CarModel *cm = &car_models[id];
@@ -305,11 +418,12 @@ static void build_car(int id, CarSpec s)
     }
     // Split the rear deck into a real hinged lid, with a recessed cargo floor.
     bool deck = s.style == 0 || s.style == 7;
+    float d1=s.cab_z1-.045f,d0=fmaxf(s.cab_z0+.09f,d1-1.20f);
     if (deck) {
         // Insert a section at the cabin rear, so opening the trunk never removes the hood.
         St rear[7] = { lower[0], lower[1], lower[2], {s.cab_z0, W, y0, yb, .12f}, lower[3], lower[4], lower[5] };
         open_rear_sections = 3;
-        loft(&m, rear, 7, fc_body, PAINT, PAINT);
+        cabin_shell(&m,rear,7,s.cab_z0,s.cab_z1,d0,d1);
         open_rear_sections = 0;
         cm->trunk_hinge = V3(0, yb, s.cab_z0);
         cm->trunk_center = V3(0, yb-.19f, (zr+s.cab_z0)*.5f);
@@ -324,59 +438,30 @@ static void build_car(int id, CarSpec s)
             mb_quad(&lid,sub(a[5],o),sub(a[4],o),sub(b[4],o),sub(b[5],o),DARK,V3(0,1,0));
         }
         cm->trunk_lid=mb_upload(&lid);
-    } else loft(&m, lower, 6, fc_body, PAINT, PAINT);
+    } else if(s.style!=9) cabin_shell(&m,lower,6,s.cab_z0,s.cab_z1,d0,d1);
+    else loft(&m, lower, 6, fc_body, PAINT, PAINT);
     if (s.style == 3) {
         cm->trunk_center=V3(0,yb+.025f,(zr+s.cab_z0)*.5f);
         cm->trunk_width=2*(W-.16f); cm->trunk_depth=s.cab_z0-zr-.15f;
     }
 
-    // cabin / greenhouse
-    if (s.style != 9) {
-        float z0 = s.cab_z0, z1 = s.cab_z1, top = s.roof;
-        float cw = W - 0.1f;
-        St cab[] = {
-            { z0, cw - 0.04f, yb - 0.02f, top - (s.style == 0 || s.style == 7 ? 0.18f : 0.05f), 0.16f },
-            { z0 + s.rear_rake, cw - 0.1f, yb - 0.02f, top, 0.18f },
-            { z1 - s.ws_rake, cw - 0.1f, yb - 0.02f, top, 0.18f },
-            { z1, cw - 0.04f, yb - 0.02f, yb + 0.06f, 0.05f },
-        };
-        loft(&m, cab, 4, fc_cab, GLASS, GLASS);
-        // pillars over the glass
-        float pz[3] = { z1 - s.ws_rake * 0.5f, (z0 + z1) * 0.5f + 0.1f, z0 + s.rear_rake * 0.5f };
-        for (int k = 0; k < 3; k++) {
-            if (k == 1 && z1 - z0 < 1.4f) continue;
-            float pw = k == 1 ? 0.06f : 0.08f;
-            for (int sd = -1; sd <= 1; sd += 2) {
-                float x = sd * (cw - 0.1f + 0.012f);
-                if (k == 1) mb_box(&m, V3(x - 0.012f, yb, pz[k] - pw), V3(x + 0.012f, top - 0.02f, pz[k] + pw), PAINT);
-                else {
-                    float zz0 = k == 0 ? z1 : z0, zz1 = k == 0 ? z1 - s.ws_rake : z0 + s.rear_rake;
-                    Vector3 a = V3(x, yb + 0.02f, zz0), b = V3(x, top - 0.03f, zz1);
-                    Vector3 d = Vector3Normalize(sub(b, a));
-                    mb_obox(&m, scl(add(a, b), 0.5f), V3(0.014f, Vector3Distance(a, b) * 0.5f, pw * 0.6f),
-                            V3(1, 0, 0), d, Vector3CrossProduct(V3(1, 0, 0), d), PAINT);
-                }
-            }
-        }
-        if (s.style == 5 || s.style == 4 || s.style == 2) { // tall rears get a dark rear pillar band
-            for (int sd = -1; sd <= 1; sd += 2) {
-                float x = sd * (cw - 0.1f + 0.014f);
-                mb_box(&m, V3(x - 0.012f, yb, z0 + 0.02f), V3(x + 0.012f, top - 0.04f, z0 + 0.22f), PAINT);
-            }
-        }
-    }
+    if(s.style!=9) build_cabin(&m,cm,s,d0,d1);
     // beds, boxes and cages
     if (s.style == 3) {
         float bz0 = zr + 0.05f, bz1 = s.cab_z0 - 0.05f, by = yb + 0.02f;
         St bed[] = { { bz0, W, y0, by, 0.06f }, { bz1, W, y0, by, 0.06f } };
-        loft(&m, bed, 2, fc_body, PAINT, PAINT);
-        mb_box(&m, V3(-W + 0.08f, by - 0.01f, bz0 + 0.08f), V3(W - 0.08f, by + 0.005f, bz1 - 0.04f), DARK);
+        open_rear_sections=1;loft(&m, bed, 2, fc_body, PAINT, PAINT);open_rear_sections=0;
+        mb_box(&m,V3(-W+.09f,y0+.07f,bz0+.08f),V3(W-.09f,y0+.12f,bz1-.05f),DARK);
+        cm->trunk_center.y=y0+.13f;
         for (int sd = -1; sd <= 1; sd += 2) mb_box(&m, V3(sd * W - 0.04f, by, bz0), V3(sd * W + 0.04f, by + 0.03f, bz1), TRIM);
     }
     if (s.style == 8) {
         float bz0 = zr + 0.02f, bz1 = s.cab_z0 - 0.12f;
         St box[] = { { bz0, W + 0.05f, y0 + 0.1f, s.roof + 0.35f, 0.05f }, { bz1, W + 0.05f, y0 + 0.1f, s.roof + 0.35f, 0.05f } };
-        loft(&m, box, 2, fc_box, rgba(0xc8c4bc, 0), rgba(0xd8d4cc, 0));
+        omit_rear_cap=true;loft(&m, box, 2, fc_box, rgba(0xc8c4bc, 0), rgba(0xd8d4cc, 0));omit_rear_cap=false;
+        cm->trunk_hinge=V3(0,s.roof+.35f,bz0);
+        cm->trunk_center=V3(0,y0+.14f,bz0+.70f);cm->trunk_width=2*W-.25f;cm->trunk_depth=1.20f;
+        MB lid={0};mb_box(&lid,V3(-W,-s.roof-.24f+y0,-.025f),V3(W,0,.025f),rgba(0xc8c4bc,0));cm->trunk_lid=mb_upload(&lid);
         for (int k = 0; k < 5; k++) {
             float z = bz0 + (bz1 - bz0) * k / 4;
             for (int sd = -1; sd <= 1; sd += 2)
@@ -450,7 +535,7 @@ static void build_car(int id, CarSpec s)
         // mirror
         if (s.style != 9) mb_box(&m, V3(sd * W - 0.02f + sd * 0.07f, yb - 0.02f, s.cab_z1 - 0.15f), V3(sd * W + 0.02f + sd * 0.17f, yb + 0.11f, s.cab_z1 - 0.06f), PAINT);
         // door seams
-        if (s.style != 9 && s.style != 8)
+        if (false)
             mb_box(&m, V3(sd * (W + 0.006f) - 0.004f, y0 + 0.12f, (s.cab_z0 + s.cab_z1) * 0.5f - 0.01f), V3(sd * (W + 0.006f) + 0.004f, yb - 0.04f, (s.cab_z0 + s.cab_z1) * 0.5f + 0.01f), TRIM);
     }
     mb_box(&m, V3(-0.2f, y0 + 0.08f, zr - 0.1f), V3(0.2f, y0 + 0.2f, zr - 0.08f), rgba(0xe4e0c8, 0));
@@ -465,7 +550,7 @@ static void build_car(int id, CarSpec s)
     cm->wheel_r = s.wr;
     cm->size = V3(s.width, s.roof, s.len);
     cm->seat = V3(0.36f * s.width / 1.9f, s.belt - 0.18f, (s.cab_z0 + s.cab_z1) * 0.5f + 0.05f);
-    if (s.style == 9) cm->seat = V3(0.36f, s.belt - 0.28f, s.cab_z0 + 0.5f);
+    if (s.style == 9) { cm->seat = V3(0.36f, s.belt - 0.28f, s.cab_z0 + 0.5f); cm->eye=add(cm->seat,V3(0,.58f,0)); }
     cm->mass_kg = s.mass;
 }
 
