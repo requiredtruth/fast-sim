@@ -176,6 +176,8 @@ bool walk_light_ok(int light);
 float ground_y(float x, float z);
 bool is_water(float x, float z);
 bool world_ray(Vector3 o, Vector3 dir, float maxd, Hit *h);
+bool world_loot_room(int ci,Vector3 who,Vector3 *inside_door,bool *inside);
+bool survive_demo_can_reach(int ci,int effect,Vector3 from);
 bool world_push(Vector3 *p, float radius, float height);
 int  world_boxes(Vector3 c, float r, BoundingBox *out, int max);
 int  nearest_lane(Vector3 p, float maxd);

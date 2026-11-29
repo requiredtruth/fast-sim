@@ -1,3 +1,11 @@
+# Long Road v2.6.9 — Persistent trip decisions and building entry
+
+- Memorize visited and inaccessible loot by stable world key, remember stop areas in absolute coordinates across streaming/rebasing, and hold a selected target instead of switching on reused indices.
+- On boarding, commit to a minimum 24 seconds and 240 metres before routine scavenging. Emergencies override the commitment. Remember visited areas for 15 minutes; bounded scavenging visits, and a timed on-foot scout after blocked driving.
+- Road cruise restored to up to 68 km/h when clear, speed capped by longer hazard lookahead, use service brake rather than repeated handbrake stops.
+- Generated road buildings record real room bounds and entrance waypoints. Demo routes through the actual entrance before collecting; physical prompts reject indoor items from outside the room.
+- RV starts in an open forecourt with its nose pointed toward the road. Existing loading and navigation tests retained; generated room entry metadata check added.
+
 # Long Road v2.6.8 — Road safety and movable furniture
 
 - Slower RV cruise speeds, forward clearance checks against scenery and vehicles, stopping-distance speed cap, bounded reverse attempts, alternate maneuvers and exit to scout when stuck.

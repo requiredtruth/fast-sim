@@ -437,6 +437,7 @@ typedef struct { float cx, cz, hx, hz, y0, y1, c, s; } Box;   // centre, half si
 
 typedef struct { int kind; Vector3 p; float yaw; int slot; } ContDef;
 typedef struct { int model; Vector3 p; float yaw; bool burnt; int slot; } CarDef;
+typedef struct {Vector3 center,door;float hx,hz,c,s;} RoomNav;
 
 typedef struct {
     bool used, built, live;
@@ -448,6 +449,7 @@ typedef struct {
     Box *box; int nbox;
     int *cell_start, *cell_items, gnx, gnz; float gx0, gz0;
     ContDef cont[40]; int ncont;
+    RoomNav rooms[40];int nrooms;
     CarDef car[10]; int ncar;
     Vector3 lamp[12]; int nlamp;
     int stop_slot;
@@ -837,6 +839,7 @@ static void pole(Vector3 b, float yaw)
 static void room(float x0, float z0, float x1, float z1, float h, Mat out, Mat in, Mat floor, float door_x, float door_w, bool windows)
 {
     float T = 0.2f, dh = 2.25f;
+    if(cur&&cur->nrooms<40){RoomNav *n=&cur->rooms[cur->nrooms++];*n=(RoomNav){fr_p(V3((x0+x1)*.5f,0,(z0+z1)*.5f)),fr_p(V3(door_x,0,z1-.10f)),(x1-x0)*.5f,(z1-z0)*.5f,fr_c,fr_s};}
     Mat wout = out;
     if (windows) wout.layer = out.layer == L_BRICK ? L_WIN_BRICK : L_WIN_STUCCO;
     Mat inm = mf(in, F_INTER, 0);
@@ -1985,6 +1988,28 @@ static void ray_visit(const Box *b, float ox, float oz, void *ud)
     q->found = true;
 }
 
+// The same generated room that produced the walls also supplies entrance
+// geometry. No guessing a doorway from the nearest container or camera ray.
+bool world_loot_room(int ci,Vector3 who,Vector3 *inside_door,bool *inside){
+    if(inside)*inside=false;
+    if(ci<0||ci>=MAX_CONTS||!conts[ci].used||world_kind==WORLD_CITY)return false;
+    Cont *ct=&conts[ci];
+    if(ct->placed||ct->kind==CT_BAG||ct->kind==CT_CORPSE||ct->kind==CT_PUMP||ct->kind==CT_WELL||ct->kind==CT_TRUNK)return false;
+    float best=1e9f;bool found=false;
+    Vector3 sample=Vector3Add(ct->p,(Vector3){-sinf(ct->yaw)*.65f,0,-cosf(ct->yaw)*.65f});
+    for(int i=0;i<NSEG;i++)if(segs[i].used&&segs[i].live){
+        Seg *g=&segs[i];float ox=(float)(g->ax-world_ox),oz=(float)(g->az-world_oz);
+        for(int j=0;j<g->nrooms;j++){
+            RoomNav *n=&g->rooms[j];float cx=n->center.x+ox,cz=n->center.z+oz;
+            float dx=sample.x-cx,dz=sample.z-cz,lx=dx*n->c-dz*n->s,lz=dx*n->s+dz*n->c;
+            if(fabsf(lx)>n->hx+.02f||fabsf(lz)>n->hz+.02f)continue;
+            float score=n->hx*n->hz;if(score>=best)continue;best=score;found=true;
+            dx=who.x-cx;dz=who.z-cz;lx=dx*n->c-dz*n->s;lz=dx*n->s+dz*n->c;
+            if(inside)*inside=fabsf(lx)<n->hx-.13f&&fabsf(lz)<n->hz-.13f;
+            if(inside_door){*inside_door=V3(n->door.x+ox-n->s*.68f,0,n->door.z+oz-n->c*.68f);inside_door->y=ground_y(inside_door->x,inside_door->z);}
+        }
+    }return found;
+}
 bool world_ray(Vector3 o, Vector3 dir, float maxd, Hit *h)
 {
     if (world_kind == WORLD_CITY) return city_ray(o, dir, maxd, h);

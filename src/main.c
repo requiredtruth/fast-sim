@@ -201,6 +201,12 @@ void new_game(uint32_t seed)
         car_yaw = s->yaw + PI * 0.5f;
         peds[PLAYER].pos = stop_local(s, 0.8f, 3.2f);
         peds[PLAYER].yaw = s->yaw - PI * 0.5f;
+        if(demo_active){
+            // RV is much longer than the original wagon. Spawn in the open forecourt,
+            // away from pump islands and posts, with its nose pointed at the road.
+            car_at=stop_local(s,-10.0f,11.5f);car_yaw=s->yaw;
+            peds[PLAYER].pos=stop_local(s,-7.8f,10.0f);peds[PLAYER].yaw=s->yaw;
+        }
         hud_log_stop(s->name, 0);
         s->visited = true;
         world_set_flag(world_key(s->seg, 15, 0));
@@ -459,6 +465,13 @@ int main(int argc, char **argv)
             if(!strcmp(script,"cockpit")){p->car=sv.home_car;p->state=PS_IN_CAR;c->driver=PLAYER;pv[PLAYER].sit=1;p->pos=c->pos;}
             else {c->handbrake=true;c->door_open[0]=true;c->door_angle[0]=1.22f;c->trunk_open=true;c->trunk_angle=1.35f;}
 
+        }
+        if(play&&!strcmp(script,"inspect")&&world_kind!=WORLD_CITY){
+            int checked=0;for(int i=0;i<MAX_CONTS;i++)if(conts[i].used){Vector3 doorway;bool inside=false;if(world_loot_room(i,peds[PLAYER].pos,&doorway,&inside)){
+                bool in_door=false;if(!world_loot_room(i,doorway,NULL,&in_door)||!in_door){fprintf(stderr,"Room entry regression failed\\n");return 2;}checked++;
+            }}
+            if(!checked){fprintf(stderr,"Room entry regression: no generated rooms found\\n");return 2;}
+            fprintf(stderr,"Room entry regression PASS: %d indoor containers mapped\\n",checked);
         }
         bool escape_test=play&&!strcmp(script,"escape");
         bool nav_test=play&&(!strcmp(script,"navigation")||escape_test);

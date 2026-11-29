@@ -729,6 +729,10 @@ static Vector3 cargo_world_pos(int j)
     return Vector3Transform(p,car_matrix(c));
 }
 
+static bool clear_reach(Vector3 from,Vector3 target){
+    Vector3 eye=Vector3Add(from,(Vector3){0,1.30f,0}),d=Vector3Subtract(target,eye);float n=Vector3Length(d);Hit hit;
+    return n<=2.65f&&(n<=.08f||!world_ray(eye,Vector3Normalize(d),n-.045f,&hit));
+}
 static float aim_error(Vector3 p,float radius)
 {
     Vector3 d=Vector3Normalize(Vector3Subtract(cam.target,cam.position));
@@ -954,6 +958,7 @@ static const char *physical_prompt(void){
     for(int i=0;i<MAX_CONTS;i++){
         Cont *c=&conts[i];
         if(!c->used||!physical_kind(c->kind)||dist_xz(c->p,peds[PLAYER].pos)>3.2f)continue;
+        bool inside;if(world_loot_room(i,peds[PLAYER].pos,NULL,&inside)&&!inside)continue;
         if(container_closed_kind(c->kind)&&!c->opened)continue;
         ensure_loot(i);
         for(int j=0;j<8;j++)if(cont_items[i][j].n>0){
@@ -978,6 +983,7 @@ static const char *physical_prompt(void){
         float q=aim_error(w,.6f);if(q<best){best=q;hand_target_kind=HAND_LID;hand_target_index=i;}
     }
     for(int i=0;i<MAX_CONTS;i++)if(conts[i].used&&container_closed_kind(conts[i].kind)&&dist_xz(conts[i].p,peds[PLAYER].pos)<2.6f){
+        bool inside;if(world_loot_room(i,peds[PLAYER].pos,NULL,&inside)&&!inside)continue;
         Cont *c=&conts[i];Vector3 p=container_local(c,(Vector3){0,c->kind==CT_CRATE?.75f:c->kind==CT_TOOLBOX?.55f:1.05f,-.58f});
         float q=aim_error(p,.60f);if(q<best){best=q;hand_target_kind=HAND_CONTAINER;hand_target_index=i;}
     }
@@ -1022,10 +1028,24 @@ static void demo_look_at(Vector3 q,Input *in){
     float y=remainderf(atan2f(d.x,d.z)-cam_yaw,2*PI),p=atan2f(d.y,hypotf(d.x,d.z))-cam_pitch;
     in->lx=-Clamp(y,-.027f,.027f);in->ly=-Clamp(p,-.022f,.022f);
 }
+bool survive_demo_can_reach(int ci,int effect,Vector3 from){
+    if(ci<0||ci>=MAX_CONTS||!conts[ci].used)return false;
+    Cont *c=&conts[ci];bool inside;
+    if(world_loot_room(ci,from,NULL,&inside)&&!inside)return false;
+    if(!physical_kind(c->kind))return true;
+    if(dist_xz(c->p,from)>2.4f)return false;
+    ensure_loot(ci);
+    if(container_closed_kind(c->kind)&&!c->opened){Vector3 q=container_local(c,(Vector3){0,c->kind==CT_CRATE?.75f:c->kind==CT_TOOLBOX?.55f:1.05f,-.58f});return clear_reach(from,q);}
+    for(int j=0;j<8;j++)if(cont_items[ci][j].n>0&&(effect<0||items[cont_items[ci][j].item].effect==effect)){
+        Vector3 q=object_pos(ci,j);q.y+=.10f;
+        if(clear_reach(from,q))return true;
+    }return false;
+}
 int survive_demo_collect(int ci,int effect,Input *in){
     if(ci<0||ci>=MAX_CONTS||!conts[ci].used||peds[PLAYER].car>=0)return 0;
     Cont *c=&conts[ci];
     if(!physical_kind(c->kind)||dist_xz(c->p,peds[PLAYER].pos)>2.4f)return 0;
+    bool inside;if(world_loot_room(ci,peds[PLAYER].pos,NULL,&inside)&&!inside)return 0;
     ensure_loot(ci);
     if(container_closed_kind(c->kind)&&!c->opened){
         Vector3 q=container_local(c,(Vector3){0,c->kind==CT_CRATE?.75f:c->kind==CT_TOOLBOX?.55f:1.05f,-.58f});
@@ -1037,6 +1057,7 @@ int survive_demo_collect(int ci,int effect,Input *in){
     int best=-1,slot=-1;
     for(int j=0;j<8&&best<0;j++){
         Slot s=cont_items[ci][j];if(s.n<=0||(effect>=0&&items[s.item].effect!=effect))continue;
+        Vector3 q=object_pos(ci,j);q.y+=.10f;if(!clear_reach(peds[PLAYER].pos,q))continue;
         for(int k=0;k<PACK_SLOTS;k++)if(!pack[k].n&&s.n<=items[s.item].stack){best=j;slot=k;break;}
         if(best<0)for(int k=0;k<PACK_SLOTS;k++)if(pack[k].item==s.item&&pack[k].n+s.n<=items[s.item].stack){best=j;slot=k;break;}
     }
