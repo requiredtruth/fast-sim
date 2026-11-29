@@ -864,8 +864,11 @@ void render_init(void)
 
     pr_world = prog_make(VS_STATIC, fs_world);
     pr_glass = prog_make(VS_STATIC, fs_glass);
-    // FS_GLASS uses the common position/normal/color varyings; unused static attributes are optimized out.
-    pr_auto_glass = prog_make(VS_MESH, fs_glass);
+    static char fs_auto[4096];
+    // Link only mesh varyings; do not depend on driver elimination of unused static inputs.
+    const char *glass_body=strstr(FS_GLASS,"out vec4 oCol;");
+    snprintf(fs_auto,sizeof fs_auto,"%s\nin vec3 vPos; in vec3 vN; in vec4 vCol;\n%s",common,glass_body);
+    pr_auto_glass = prog_make(VS_MESH, fs_auto);
     pr_water = prog_make(VS_WATER, fs_water);
     pr_car = prog_make(VS_MESH, fs_car);
     pr_prop = prog_make(VS_MESH, fs_prop);

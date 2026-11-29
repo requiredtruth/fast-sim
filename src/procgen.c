@@ -346,7 +346,8 @@ static void build_cabin(MB *m,CarModel *cm,CarSpec s,float d0,float d1) {
         mb_quad(&lg,a,b,c,d,GLASS,V3(0,-1,0));
         trim_rod(&lid,a,b,.037f,PAINT);trim_rod(&lid,b,c,.039f,PAINT);trim_rod(&lid,c,d,.052f,PAINT);trim_rod(&lid,d,a,.039f,PAINT);
         cm->trunk_lid=mb_upload(&lid);cm->trunk_glass=mb_upload(&lg);
-        cm->trunk_center=V3(0,s.ride+.14f,z0+.34f);
+        cm->trunk_center=V3(0,yb-.12f,z0+.32f);
+        mb_box(m,V3(-wx+.07f,yb-.19f,z0+.04f),V3(wx-.07f,yb-.12f,z0+.65f),DARK);
         cm->trunk_width=2*(wx-.12f);cm->trunk_depth=.62f;
     }
     cm->cabin_glass=mb_upload(&glass);
@@ -450,9 +451,12 @@ static void build_car(int id, CarSpec s)
     if (s.style == 3) {
         float bz0 = zr + 0.05f, bz1 = s.cab_z0 - 0.05f, by = yb + 0.02f;
         St bed[] = { { bz0, W, y0, by, 0.06f }, { bz1, W, y0, by, 0.06f } };
-        open_rear_sections=1;loft(&m, bed, 2, fc_body, PAINT, PAINT);open_rear_sections=0;
+        open_rear_sections=1;omit_rear_cap=true;loft(&m, bed, 2, fc_body, PAINT, PAINT);omit_rear_cap=false;open_rear_sections=0;
         mb_box(&m,V3(-W+.09f,y0+.07f,bz0+.08f),V3(W-.09f,y0+.12f,bz1-.05f),DARK);
         cm->trunk_center.y=y0+.13f;
+        // Real open bed: remove the center of the deck and articulate the tailgate.
+        cm->trunk_hinge=V3(0,y0+.10f,bz0);
+        MB gate={0};mb_box(&gate,V3(-W+.04f,0,-.045f),V3(W-.04f,by-y0-.10f,.045f),PAINT);cm->trunk_lid=mb_upload(&gate);
         for (int sd = -1; sd <= 1; sd += 2) mb_box(&m, V3(sd * W - 0.04f, by, bz0), V3(sd * W + 0.04f, by + 0.03f, bz1), TRIM);
     }
     if (s.style == 8) {
@@ -535,8 +539,7 @@ static void build_car(int id, CarSpec s)
         // mirror
         if (s.style != 9) mb_box(&m, V3(sd * W - 0.02f + sd * 0.07f, yb - 0.02f, s.cab_z1 - 0.15f), V3(sd * W + 0.02f + sd * 0.17f, yb + 0.11f, s.cab_z1 - 0.06f), PAINT);
         // door seams
-        if (false)
-            mb_box(&m, V3(sd * (W + 0.006f) - 0.004f, y0 + 0.12f, (s.cab_z0 + s.cab_z1) * 0.5f - 0.01f), V3(sd * (W + 0.006f) + 0.004f, yb - 0.04f, (s.cab_z0 + s.cab_z1) * 0.5f + 0.01f), TRIM);
+        // Door edges are now the actual movable panel boundaries.
     }
     mb_box(&m, V3(-0.2f, y0 + 0.08f, zr - 0.1f), V3(0.2f, y0 + 0.2f, zr - 0.08f), rgba(0xe4e0c8, 0));
     // underside, so the ground doesn't show through from low angles

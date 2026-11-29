@@ -51,6 +51,16 @@ build_linux() {
     cp -r mods build/pkg-linux/LongRoad/ 2>/dev/null || true
     tar -C build/pkg-linux -czf "$OUT/LongRoad-linux-x64.tar.gz" LongRoad
     echo "linux: $(stat -c %s build/longroad) bytes"
+    if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+        # Software-rendered visual release gate: fail on shader errors, missing meshes,
+        # camera fallback, startup crashes, or missing screenshots before publishing an APK.
+        if ! command -v xvfb-run >/dev/null; then sudo apt-get install -y -qq xvfb xauth; fi
+        for scene in cockpit inspect; do
+            timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 800x450 --quality 0 --play "$scene" --shot "$OUT/LongRoad-$scene.png" --at 0.1 2>&1 | tee "build/smoke-$scene.log"
+            [[ -s "$OUT/LongRoad-$scene.png" ]]
+            if grep -Ei 'shader error|link error|Missing interior mesh|Cockpit camera not active|framebuffer .* incomplete' "build/smoke-$scene.log"; then exit 1; fi
+        done
+    fi
 }
 
 build_windows() {

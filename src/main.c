@@ -450,10 +450,13 @@ int main(int argc, char **argv)
         // test mode: optionally play, then save a frame
         bool play = script != NULL;
         if (play) start_play();
-        if(play && !strcmp(script,"cockpit")) {
+        if(play && (!strcmp(script,"cockpit") || !strcmp(script,"inspect"))) {
             for(int i=0;i<CAR_MODELS;i++) if(i!=CAR_RAIDER && (!car_models[i].cabin_glass.vaoId || !car_models[i].door[0].vaoId || !car_models[i].door[1].vaoId || !car_models[i].steering_wheel.vaoId)) {fprintf(stderr,"Missing interior mesh %d\n",i);return 2;}
             if(sv.home_car<0) return 2;
-            Ped *p=&peds[PLAYER];Car *c=&cars[sv.home_car];p->car=sv.home_car;p->state=PS_IN_CAR;c->driver=PLAYER;pv[PLAYER].sit=1;p->pos=c->pos;
+            Ped *p=&peds[PLAYER];Car *c=&cars[sv.home_car];
+            if(!strcmp(script,"cockpit")){p->car=sv.home_car;p->state=PS_IN_CAR;c->driver=PLAYER;pv[PLAYER].sit=1;p->pos=c->pos;}
+            else {c->handbrake=true;c->door_open[0]=true;c->door_angle[0]=1.22f;c->trunk_open=true;c->trunk_angle=1.35f;}
+
         }
         if (t_hours >= 0) day_hours = t_hours;
         if (t_km > 0 && sv.home_car >= 0) {
@@ -513,6 +516,12 @@ int main(int argc, char **argv)
                 hud_draw(GetScreenWidth(), GetScreenHeight());
                 EndDrawing();
             }
+        }
+        if(play && !strcmp(script,"inspect")) {
+            Car *c=&cars[sv.home_car];Matrix m=car_matrix(c);
+            cam.position=Vector3Transform((Vector3){3.7f,2.25f,-3.6f},m);
+            cam.target=Vector3Transform((Vector3){0,1,-.45f},m);cam.fovy=60;
+            c->door_open[0]=true;c->door_angle[0]=1.22f;c->trunk_open=true;c->trunk_angle=1.35f;
         }
         BeginDrawing();
         render_frame(GetScreenWidth(), GetScreenHeight());

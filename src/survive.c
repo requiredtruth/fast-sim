@@ -660,7 +660,7 @@ static bool home_rear(void)
     return dist_xz(rear,peds[PLAYER].pos)<2.15f && fabsf(rear.y-peds[PLAYER].pos.y)<1.8f;
 }
 
-bool survive_trunk_target(void) { return home_rear() && cars[sv.home_car].trunk_open; }
+bool survive_trunk_target(void) { return home_rear() && (cars[sv.home_car].trunk_open || cars[sv.home_car].model==CAR_PICKUP); }
 
 static bool world_loot_live(void)
 {
