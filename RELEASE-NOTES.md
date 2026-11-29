@@ -1,1 +1,1 @@
-Android startup fixes, mobile graphics memory safeguards, richer procedural lighting and ambient music. Added clean-install Android launch testing. Gameplay and item catalog retained.
+Fixed the Android launch crash caused by an OpenGL ES reserved shader identifier. Mobile graphics safeguards, improved procedural lighting and ambient music, and existing gameplay retained. Clean-install Android launch tests required.

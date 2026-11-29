@@ -298,7 +298,7 @@ static const char *FS_WORLD = GLSL(
             float detailFade=1.0-smoothstep(12.0,65.0,dist);
             float grain=vnoise(vPos.xz*15.0)*0.6+vnoise(vPos.xz*4.0+12.0)*0.4;
             alb*=mix(1.0,mix(0.78,1.22,grain),detailFade*0.58);
-            if(ly==L_ASPHALT){float patch=vnoise(vPos.xz*.35);float wear=smoothstep(.64,.88,patch);alb=mix(alb,alb*vec3(.72,.75,.79),wear*.33);}
+            if(ly==L_ASPHALT){float roadWearNoise=vnoise(vPos.xz*.35);float wear=smoothstep(.64,.88,roadWearNoise);alb=mix(alb,alb*vec3(.72,.75,.79),wear*.33);}
             if (ly == L_GRASS) alb = mix(alb, alb * vec3(1.3, 1.0, 0.55), smoothstep(0.55, 0.8, vnoise(vPos.xz * 0.02 + 3.0)));
         }
         bool leaf = ly == L_PALM || ly == L_LEAF;
