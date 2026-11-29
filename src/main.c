@@ -235,6 +235,7 @@ static void tick(const Input *in)
     fx_tick(DT);
     audio_tick(DT);
     camera_update(in, DT);
+    if(demo_active&&(in->hit&BTN_USE)&&placement_active())survive_interact();
     day_hours += DT / 60.0f;
     if (day_hours >= 24) day_hours -= 24;
     game_s += DT;
@@ -459,6 +460,21 @@ int main(int argc, char **argv)
             else {c->handbrake=true;c->door_open[0]=true;c->door_angle[0]=1.22f;c->trunk_open=true;c->trunk_angle=1.35f;}
 
         }
+        bool placement_test=play&&!strcmp(script,"placement");
+        int placement_test_frames=0,placement_look_ticks=0;
+        if(placement_test){
+            if(sv.home_car<0)return 2;
+            Car *c=&cars[sv.home_car];Ped *p=&peds[PLAYER];
+            Vector3 d,at=road_at(world_start_s()+70,&d);
+            c->pos.x=at.x;c->pos.z=at.z;c->pos.y=ground_y(at.x,at.z)+.7f;
+            c->rot=QuaternionFromAxisAngle((Vector3){0,1,0},atan2f(d.x,d.z));
+            c->vel=(Vector3){0};c->handbrake=true;c->trunk_open=true;c->trunk_angle=1.35f;
+            p->pos=Vector3Transform((Vector3){0,0,-car_models[c->model].size.z*.5f-1.1f},car_matrix(c));
+            p->pos.y=ground_y(p->pos.x,p->pos.z);p->vel=(Vector3){0};
+            extern float cam_yaw,cam_pitch;cam_yaw=atan2f(d.x,d.z)+1.0f;cam_pitch=-.1f;
+            world_stream_all();demo_active=true;survive_demo_placement_fixture();
+            camera_update(&(Input){0},DT);
+        }
         if (t_hours >= 0) day_hours = t_hours;
         if (t_km > 0 && sv.home_car >= 0) {
             Car *c = &cars[sv.home_car];
@@ -500,6 +516,9 @@ int main(int argc, char **argv)
                         in.my = car_kmh(c) < 70 ? 1 : 0.2f;
                         (void)off;
                     }
+                } else if(placement_test){
+                    if(!survive_demo_placement_commits())survive_demo_store(sv.home_car,0,&in);
+                    if(fabsf(in.lx)+fabsf(in.ly)>.001f)placement_look_ticks++;
                 } else if (!strcmp(script, "demo")) {
                     demo_active = true;
                     if (f == 0) demo_reset();
@@ -509,14 +528,26 @@ int main(int argc, char **argv)
                     in.my = f > 60 ? 0.8f : 0;
                 }
                 tick(&in);
+                if(placement_test&&survive_demo_placement_commits()&&placement_test_frames<8){fprintf(stderr,"Placement committed before preview frames\n");return 2;}
             } else { title_camera(DT); world_tick(0); }
             if (t_touch) { Input dummy = { 0 }; hud_touch_update(&dummy, GetScreenWidth(), GetScreenHeight()); }
             if (f % 4 == 0 || f == frames - 1) {
                 BeginDrawing();
                 render_frame(GetScreenWidth(), GetScreenHeight());
                 hud_draw(GetScreenWidth(), GetScreenHeight());
+                if(placement_test&&survive_demo_preview_frames()>0){
+                    placement_test_frames++;
+                    if(placement_test_frames==8)shot(shot_path);
+                }
                 EndDrawing();
             }
+            if(placement_test&&survive_demo_placement_commits())break;
+        }
+        if(placement_test){
+            int count=0;for(int j=0;j<CARGO_SLOTS;j++)count+=cargo[j].n;
+            if(survive_demo_placement_commits()!=1||placement_test_frames<8||placement_look_ticks<10||pack[0].n!=0||count!=1){fprintf(stderr,"Placement regression failed: commits=%d previews=%d look=%d held=%d cargo=%d\n",survive_demo_placement_commits(),placement_test_frames,placement_look_ticks,pack[0].n,count);return 2;}
+            fprintf(stderr,"Placement regression PASS: %d preview frames and %d look ticks before one USE confirmation\n",placement_test_frames,placement_look_ticks);
+            CloseWindow();return 0;
         }
         if(play && !strcmp(script,"inspect")) {
             Car *c=&cars[sv.home_car];Matrix m=car_matrix(c);

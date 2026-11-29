@@ -1,3 +1,9 @@
+# Long Road v2.6.3 — Mouse-driven demo placement
+
+- Autoplay steers the camera with normal look input and confirms via USE only after a stable, valid wireframe has rendered for at least 0.9 seconds and eight frames.
+- Actual green/white mesh wireframe; red/white for invalid locations.
+- Release gate runs a deterministic placement scene and checks look input, preview frames, single transfer and screenshot before publishing.
+
 # Long Road v2.6.2 — Aimable vehicle placement
 
 - Move a full-size 3D placement preview continuously with your view; green outline for valid positions and red for invalid ones.

@@ -60,6 +60,10 @@ build_linux() {
             [[ -s "$OUT/LongRoad-$scene.png" ]]
             if grep -Ei 'shader error|link error|Missing interior mesh|Cockpit camera not active|framebuffer .* incomplete' "build/smoke-$scene.log"; then exit 1; fi
         done
+        timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play placement --shot "$OUT/LongRoad-placement.png" --at 7 2>&1 | tee build/smoke-placement.log
+        grep -q 'Placement regression PASS' build/smoke-placement.log
+        [[ -s "$OUT/LongRoad-placement.png" ]]
+        if grep -Ei 'shader error|link error|framebuffer .* incomplete' build/smoke-placement.log; then exit 1; fi
     fi
 }
 

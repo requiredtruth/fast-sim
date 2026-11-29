@@ -223,7 +223,7 @@ Input demo_control(void)
         if(distance(p->pos,c->pos)<5 && needed_part(c)>=0 && use_slot(needed_part(c))){wait_until=game_s+1;status="DEMO  /  REPAIRING DISABLED VEHICLE";return in;}
         if(needed_part(c)<0){recovery_effect=-1;returning=true;}
     }
-    if (supplies(p, NULL)) return in;
+    if (!placement_active() && supplies(p, NULL)) return in;
 
     if (!returning) {
         int ci = nearby_supplies(p->pos, 56);
@@ -276,7 +276,7 @@ Input demo_control(void)
         status = "DEMO  /  RETURNING TO THE CAR";
         if(needed_part(c)<0&&recovery_effect<0&&game_s>=road_until-36){
             int full=0,store=-1;for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n){full++;int e=items[pack[j].item].effect;if(e!=E_DRINK&&e!=E_EAT&&e!=E_BATTERY&&e!=E_FUEL&&e!=E_ENGINE&&e!=E_WEAPON)store=j;}
-            if(full==PACK_SLOTS&&store>=0){Vector3 rear=Vector3Transform((Vector3){0,0,-car_models[c->model].size.z*.5f-.85f},car_matrix(c));if(distance(p->pos,rear)>1.4f){status="DEMO  /  CARRYING LOOT TO THE HATCH";return walk_to(p,rear);}if(survive_demo_store(home,store)){status="DEMO  /  PLACING ITEM IN THE CAR";wait_until=game_s+.8f;return in;}}
+            if(full==PACK_SLOTS&&store>=0){Vector3 rear=Vector3Transform((Vector3){0,0,-car_models[c->model].size.z*.5f-.85f},car_matrix(c));if(distance(p->pos,rear)>1.4f){status="DEMO  /  CARRYING LOOT TO THE HATCH";return walk_to(p,rear);}if(survive_demo_store(home,store,&in)){status=placement_active()?"DEMO  /  AIMING AND PLACING ITEM":"DEMO  /  OPENING HATCH";return in;}}
         }
         if (distance(p->pos, c->pos) < 3.0f) in.hit = BTN_ENTER;
         else if (trail_n > 0) {

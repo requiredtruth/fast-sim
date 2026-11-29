@@ -646,7 +646,7 @@ static const char *FS_FXAA = GLSL(
 // ---------------------------------------------------------------- state
 
 static Prog pr_world, pr_glass, pr_water, pr_car, pr_prop, pr_char, pr_sky, pr_auto_glass;
-static Prog pr_shw, pr_shmesh, pr_shskin;
+static Prog pr_shw, pr_shmesh, pr_shskin, pr_wire;
 static Prog pr_bright, pr_down, pr_up, pr_compose, pr_fxaa;
 
 static GLuint vao_empty;
@@ -872,6 +872,7 @@ void render_init(void)
     pr_water = prog_make(VS_WATER, fs_water);
     pr_car = prog_make(VS_MESH, fs_car);
     pr_prop = prog_make(VS_MESH, fs_prop);
+    pr_wire = prog_make(VS_MESH, GLSL(out vec4 oCol; uniform vec4 uTint; void main(){oCol=uTint;}));
     pr_char = prog_make(VS_SKIN, fs_char);
     pr_sky = prog_make(VS_FULL, fs_sky);
     pr_shw = prog_make(VS_SHADOW_STATIC, FS_SHADOW_STATIC);
@@ -1257,6 +1258,30 @@ void draw_mesh(Mesh m, Matrix xf, Color tint, int mat)
     set_model(p, xf);
     if (cur_pass == PASS_MAIN) glUniform4f(p->u[U_TINT], tint.r / 255.0f, tint.g / 255.0f, tint.b / 255.0f, tint.a / 255.0f);
     draw_vao(m);
+}
+
+// Mesh wireframe using GL_LINES on both GLES and desktop.
+void draw_mesh_wire(Mesh m,Matrix xf,Color tint){
+    if(cur_pass!=PASS_MAIN||!m.vaoId||m.triangleCount<=0)return;
+    static GLuint ebo;static unsigned short *edges;static size_t cap;
+    size_t n=(size_t)m.triangleCount*6;
+    if(!m.indices&&m.vertexCount>65535)return;
+    if(n>cap){unsigned short *p=realloc(edges,n*sizeof *edges);if(!p)return;edges=p;cap=n;}
+    for(int i=0;i<m.triangleCount;i++){
+        unsigned short a=m.indices?m.indices[3*i]:3*i,b=m.indices?m.indices[3*i+1]:3*i+1,c=m.indices?m.indices[3*i+2]:3*i+2;
+        edges[6*i]=a;edges[6*i+1]=b;edges[6*i+2]=b;edges[6*i+3]=c;edges[6*i+4]=c;edges[6*i+5]=a;
+    }
+    if(!ebo)glGenBuffers(1,&ebo);
+    use(&pr_wire);set_model(&pr_wire,xf);
+    glUniform4f(pr_wire.u[U_TINT],tint.r/255.f,tint.g/255.f,tint.b/255.f,1);
+    glBindVertexArray(m.vaoId);GLint old=0;glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING,&old);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ebo);glBufferData(GL_ELEMENT_ARRAY_BUFFER,n*sizeof *edges,edges,GL_STREAM_DRAW);
+    glDepthMask(GL_FALSE);glDrawElements(GL_LINES,(GLsizei)n,GL_UNSIGNED_SHORT,0);
+    glUniform4f(pr_wire.u[U_TINT],1,1,1,1);
+    for(int i=0;i<m.triangleCount;i+=3){edges[2*(i/3)]=edges[6*i];edges[2*(i/3)+1]=edges[6*i+1];}
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,2*((m.triangleCount+2)/3)*sizeof *edges,edges,GL_STREAM_DRAW);
+    glDrawElements(GL_LINES,2*((m.triangleCount+2)/3),GL_UNSIGNED_SHORT,0);
+    glDepthMask(GL_TRUE);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,(GLuint)old);glBindVertexArray(0);
 }
 
 void draw_char(Mesh m, Matrix xf, const Matrix *bones, const Color *pal)
