@@ -317,6 +317,7 @@ int ped_rv_target(void);
 bool ped_rv_use(int ci);
 bool survive_rv_walk_clear(int ci,Vector3 local);
 bool survive_demo_open_rv(int ci,Input *in);
+bool survive_demo_close_rv(int ci,Input *in);
 int survive_demo_sort_candidate(int ci,uint64_t excluded);
 Vector3 survive_demo_cargo_point(int ci,int cell);
 int ped_ladder_target(void);

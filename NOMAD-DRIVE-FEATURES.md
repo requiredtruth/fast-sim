@@ -74,3 +74,6 @@ Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serializ
 
 ## v2.6.18
 - Deep-first interior placement with collision-tested standing positions, hatch targeting and bounded retry; startup test requires actual demo entry, interior movement and multiple physical placements. Multi-stage escape search remembers failed turns and checks travel progress. Chamfered furniture, detailed cabinet panels, rounded cushions and containers, wall trim and material variation are procedural. Full appliance and individual shelf-bin functionality remain open.
+
+## v2.6.19
+- Shorter stop cooldown, expanded discovery radius and scavenging budget, no whole-site veto, renewed cargo sorting, deliberate aimed hatch closing, slower obstacle-aware merging and revised failed-turn handling. Four procedural road arrangements and 16 furnishing color variants. Full reference parity and physical appliance functions remain unverified.

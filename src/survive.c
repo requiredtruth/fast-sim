@@ -1054,7 +1054,7 @@ static const char *physical_prompt(void){
     hand_target_kind=HAND_NONE;
     if(peds[PLAYER].car>=0||ped_rv_busy()||peds[PLAYER].state==PS_DEAD||peds[PLAYER].state==PS_RAGDOLL)return NULL;
     float best=1000;
-    if(demo_active&&demo_hatch>=0&&rear_access(demo_hatch)&&!cars[demo_hatch].trunk_open){int i=demo_hatch;const CarModel *m=&car_models[cars[i].model];Vector3 q=Vector3Transform((Vector3){0,m->trunk_center.y+.25f,-m->size.z*.5f},car_matrix(&cars[i]));if(aim_error(q,.60f)<1000){hand_target_kind=HAND_LID;hand_target_index=i;return "Open hatch";}}
+    if(demo_active&&demo_hatch>=0&&rear_access(demo_hatch)){int i=demo_hatch;const CarModel *m=&car_models[cars[i].model];Vector3 q=Vector3Transform((Vector3){0,m->trunk_center.y+.25f,-m->size.z*.5f},car_matrix(&cars[i]));if(aim_error(q,.60f)<1000){hand_target_kind=HAND_LID;hand_target_index=i;return cars[i].trunk_open?"Close hatch":"Open hatch";}}
     // Select actual object meshes at their world positions, not the nearest container.
     for(int i=0;i<MAX_CONTS;i++){
         Cont *c=&conts[i];
@@ -1267,6 +1267,12 @@ bool survive_demo_open_rv(int ci,Input *in){
     Vector3 q=Vector3Transform((Vector3){0,m->trunk_center.y+.25f,-m->size.z*.5f},car_matrix(c));demo_look_at(q,in);
     if(physical_prompt()&&hand_target_kind==HAND_LID&&hand_target_index==ci){in->hit|=BTN_USE;in->held|=BTN_USE;}return true;
 }
+bool survive_demo_close_rv(int ci,Input *in){
+    if(!rear_access(ci))return false;Car *c=&cars[ci];const CarModel *m=&car_models[c->model];
+    if(!c->trunk_open){demo_hatch=-1;return true;}demo_hatch=ci;
+    Vector3 q=Vector3Transform((Vector3){0,m->trunk_center.y+.25f,-m->size.z*.5f},car_matrix(c));demo_look_at(q,in);
+    if(physical_prompt()&&hand_target_kind==HAND_LID&&hand_target_index==ci){in->hit|=BTN_USE;in->held|=BTN_USE;}return true;
+}
 bool survive_demo_store(int ci,int slot,Input *in){
     if(slot<0||slot>=PACK_SLOTS||!pack[slot].n||(!rear_access(ci)&&ped_rv_inside()!=ci)){placement_cancel();return false;}
     if(!cargo_access(ci)){
@@ -1394,8 +1400,8 @@ static float demo_item_priority(int it){
     if(t->kind==IK_FUEL||t->kind==IK_PART)v=5;
     if(!strcmp(t->id,"wood")||!strcmp(t->id,"lighter")||!strcmp(t->id,"matches"))v=7;
     if(!strcmp(t->id,"raw_meat")||!strcmp(t->id,"raw_fish")||!strcmp(t->id,"rice")||!strcmp(t->id,"beans"))v=8;
-    if(sv.home_car>=0&&cars[sv.home_car].used&&cars[sv.home_car].model==CAR_RV&&!strncmp(t->id,"rv_",3)&&t->kind==IK_MAT){
-        int owned=0;for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&cargo[j].item==it)owned+=cargo[j].n;v=owned?1:7;
+    if(sv.home_car>=0&&cars[sv.home_car].used&&cars[sv.home_car].model==CAR_RV&&t->kind==IK_MAT&&(!strncmp(t->id,"rv_",3)||!strncmp(t->id,"fake_plant",10)||!strcmp(t->id,"picture_frame")||!strcmp(t->id,"music_player")||!strcmp(t->id,"mug"))){
+        int owned=0;for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&cargo[j].item==it)owned+=cargo[j].n;v=owned?2:9;
     }
     if(pack_count(it)>0)v-=2;
     return v;

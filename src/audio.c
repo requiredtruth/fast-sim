@@ -552,19 +552,21 @@ static float dc[2];
 // tones, generated at runtime. No downloaded music or recorded asset cost.
 static void road_music(float *dry){
     static double t;static float ph[4],lead_phase;static float gain;
-    const int chords[4][4]={{45,52,57,60},{41,48,53,57},{48,55,60,64},{43,50,55,62}};
+    static const int chords[4][4][4]={{{45,52,57,60},{41,48,53,57},{48,55,60,64},{43,50,55,62}},{{48,55,60,64},{45,52,57,60},{41,48,53,57},{43,50,55,62}},{{50,57,62,65},{46,53,58,62},{53,60,65,69},{48,55,60,64}},{{43,50,55,59},{47,54,59,62},{48,55,60,64},{50,57,62,66}}};
+    static const int melodies[4][16]={{69,72,76,72,65,69,72,69,67,72,76,74,67,71,74,71},{72,76,79,76,69,72,76,72,65,69,72,77,67,71,74,79},{74,77,81,77,70,74,77,74,72,77,81,84,72,76,79,76},{67,71,74,79,71,74,78,74,72,76,79,76,74,78,81,78}};
+    static const float periods[4]={48,40,56,36};
+    float pos=fmod(t,180.0);int song=pos<48?0:pos<88?1:pos<144?2:3;float local=pos-(song==0?0:song==1?48:song==2?88:144);float chord_len=periods[song]/4,note_len=chord_len/4;
     float target=.18f*music_volume;gain+=(target-gain)*.025f;
     if(gain<.00005f)return;
-    int chord=(int)(t/12)%4;float chord_t=fmod(t,12);
-    float env=.35f+.65f*fminf(1,fminf(chord_t/1.2f,(12-chord_t)/1.2f));
-    const int melody[16]={69,72,76,72,65,69,72,69,67,72,76,74,67,71,74,71};
-    int note=(int)(t/3)%16;float lead_inc=440*powf(2,(melody[note]-69)/12.0f)/RATE;
-    float inc[4];for(int k=0;k<4;k++)inc[k]=440*powf(2,(chords[chord][k]-69)/12.0f)/RATE;
+    int chord=(int)(local/chord_len)%4;float chord_t=fmod(local,chord_len);
+    float env=.35f+.65f*fminf(1,fminf(chord_t/1.2f,(chord_len-chord_t)/1.2f));
+    int note=(int)(local/note_len)%16;float lead_inc=440*powf(2,(melodies[song][note]-69)/12.0f)/RATE;
+    float inc[4];for(int k=0;k<4;k++)inc[k]=440*powf(2,(chords[song][chord][k]-69)/12.0f)/RATE;
     for(int i=0;i<BLK;i++){
         float a=0,b=0;
         for(int k=0;k<4;k++){ph[k]+=inc[k];if(ph[k]>=1)ph[k]-=1;float q=sinf(TAU*ph[k])+.16f*sinf(TAU*ph[k]*2);a+=q*(k&1?.65f:1);b+=q*(k&1?1:.65f);}
         lead_phase+=lead_inc;if(lead_phase>=1)lead_phase-=1;
-        float lt=fmod(t,3),le=fminf(1,lt*15)*expf(-lt*1.35f);float pluck=(sinf(TAU*lead_phase)+.22f*sinf(TAU*lead_phase*2))*le*.44f;
+        float lt=fmod(local+(double)i/RATE,note_len),le=fminf(1,lt*15)*expf(-lt*(song==3?2.5f:1.35f));float pluck=(sinf(TAU*lead_phase)+.22f*sinf(TAU*lead_phase*2))*le*.44f;
         dry[2*i]+=(a*.25f*env+pluck)*gain;dry[2*i+1]+=(b*.25f*env+pluck*.85f)*gain;
         t+=1.0/RATE;
     }
