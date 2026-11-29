@@ -13,6 +13,10 @@ static float recovery_begin,recovery_cooldown,reverse_steer,drive_sample_at;
 static int drive_attempts,blocked_car=-1;
 static Vector3 drive_sample;
 static float drive_last_progress;
+static float maneuver_until,maneuver_steer,maneuver_direction,road_best_s;
+static int maneuver_count;
+static bool merge_active;
+static float merge_s;
 static float walk_best, walk_deadline;
 static int stops_left, walking_to, city_lane;
 static bool returning, at_shop_door;
@@ -64,7 +68,7 @@ void demo_reset(void)
     in_vehicle_last=departing=scout_blocked=false;depart_until=scout_until=stop_until=0;walking_key=0;
     road_until = game_s + 7;
     wait_until = 0;
-    stuck = reverse_until = 0;recovery_begin=recovery_cooldown=drive_sample_at=0;drive_attempts=0;blocked_car=-1;drive_last_progress=game_s;
+    stuck = reverse_until = 0;recovery_begin=recovery_cooldown=drive_sample_at=0;drive_attempts=0;blocked_car=-1;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=-1e9f;merge_active=false;
     stops_left = 3;
     walking_to = city_lane = -1;
     returning = false;
@@ -118,6 +122,7 @@ static bool supplies(Ped *p, Car *car)
         survive_sleep(7);
         status = "DEMO  /  RESTING";
     } else {
+        if(car)return false;
         int selected = -1;
         for (int i = 0; i < nrecipes; i++) {
             if (recipe_can(i)) { selected = i; break; }
@@ -165,11 +170,15 @@ static Vector3 highway_aim(const Car *car)
 {
     Vector3 d;
     float s = road_s(car->pos);
-    Vector3 aim = road_at(s + 12 + fminf(9,fabsf(car_speed(car))*.7f), &d);
+    float off=road_offset(car->pos.x,car->pos.z,NULL);
+    if(fabsf(off)>5.8f&&!merge_active){merge_active=true;merge_s=s+18;}
+    if(merge_active&&fabsf(off)<3.2f){merge_active=false;}
+    if(merge_active&&s>merge_s-3)merge_s=s+15;
+    Vector3 aim = road_at(merge_active?merge_s:s+13+fminf(15,fabsf(car_speed(car))*.85f), &d);
     return Vector3Add(aim, (Vector3){ -d.z * 1.85f, 0, d.x * 1.85f });
 }
 
-static int needed_part(const Car *c){return c->battery<=0?E_BATTERY:c->fuel<=0?E_FUEL:c->engine<12?E_ENGINE:-1;}
+static int needed_part(const Car *c){return c->missing_parts&15?E_TIRE:c->battery<=0||c->missing_parts&16?E_BATTERY:c->engine<12||c->missing_parts&32?E_ENGINE:c->missing_parts&64?E_RADIATOR:c->fuel<=0?E_FUEL:-1;}
 static int nearby_supplies(Vector3 from, float max_range)
 {
     float best = max_range;
@@ -207,10 +216,51 @@ static float drive_clearance(Car *car,float angle,float limit,bool reverse){
         if(along>0&&lat<hw+ow+.30f)best=fminf(best,fmaxf(0,along-hl-ol));
     }return best;
 }
+// Evaluate the *whole* RV footprint along low-speed turning arcs, not just
+// a ray from the bumper. Pick a maneuver that improves road alignment.
+static float vehicle_overlap(Vector3 p,float yaw,const Car *car,const WBox *boxes,int n){
+    const CarModel *m=&car_models[car->model];float hl=m->size.z*.5f+.12f,hw=m->size.x*.5f+.12f;
+    Vector3 u={sinf(yaw),0,cosf(yaw)},v={cosf(yaw),0,-sinf(yaw)};
+    float gy=ground_y(p.x,p.z),pen=0;
+    for(int k=0;k<n;k++){
+        const WBox *q=&boxes[k];if(q->y1<gy+.23f||q->y0>gy+m->size.y+.1f)continue;
+        Vector3 d=Vector3Subtract(q->c,p);
+        float aa=fabsf(Vector3DotProduct(v,q->ax)),ab=fabsf(Vector3DotProduct(v,q->az)),ba=fabsf(Vector3DotProduct(u,q->ax)),bb=fabsf(Vector3DotProduct(u,q->az));
+        float x=hw+q->hx*aa+q->hz*ab-fabsf(Vector3DotProduct(d,v));
+        float z=hl+q->hx*ba+q->hz*bb-fabsf(Vector3DotProduct(d,u));
+        float a=q->hx+hw*aa+hl*ba-fabsf(Vector3DotProduct(d,q->ax));
+        float b=q->hz+hw*ab+hl*bb-fabsf(Vector3DotProduct(d,q->az));
+        float t=fminf(fminf(x,z),fminf(a,b));if(t>0)pen+=t;
+    }return pen;
+}
+static bool choose_maneuver(Car *car,Vector3 target,float *steer,float *direction){
+    WBox boxes[256];int n=world_obox(car->pos,27,boxes,192);
+    for(int i=0;i<MAX_CARS&&n<256;i++)if(cars[i].used&&&cars[i]!=car&&distance(car->pos,cars[i].pos)<28){
+        Car *c=&cars[i];const CarModel *m=&car_models[c->model];Vector3 f=car_fwd(c);float a=atan2f(f.x,f.z);
+        float gy=ground_y(c->pos.x,c->pos.z);boxes[n++]=(WBox){c->pos,m->size.x*.5f,m->size.z*.5f,gy,gy+m->size.y,{cosf(a),0,-sinf(a)},{sinf(a),0,cosf(a)}};
+    }
+    Vector3 f=car_fwd(car);float yaw=atan2f(f.x,f.z),start=vehicle_overlap(car->pos,yaw,car,boxes,n);
+    float best=1e9f;bool found=false;const float turns[]={0,-.48f,.48f,-1,1};
+    // Two-stage arcs allow backing into a clear space and then turning out.
+    for(int d=0;d<2;d++)for(int k=0;k<5;k++)for(int k2=0;k2<5;k2++){
+        float sign=d?-1:1,angle=yaw,old=start;Vector3 q=car->pos;bool valid=true;
+        for(int stage=0;stage<2&&valid;stage++)for(int j=0;j<8;j++){
+            float st=stage?turns[k2]:turns[k],sg=stage?1:sign;
+            angle-=st*sg*.5f*.14f;
+            q.x+=sinf(angle)*sg*.5f;q.z+=cosf(angle)*sg*.5f;
+            float pen=vehicle_overlap(q,angle,car,boxes,n);
+            if(pen>old+.035f||is_water(q.x,q.z)){valid=false;break;}old=pen;
+        }
+        if(!valid)continue;
+        float want=atan2f(target.x-q.x,target.z-q.z);
+        float score=distance(q,target)+fabsf(angle_delta(want,angle))*5+old*30+(d?2.8f:0)+fabsf(turns[k])*.25f;
+        if(score<best){best=score;*steer=turns[k];*direction=sign;found=true;}
+    }return found;
+}
 static Input drive(Ped *p, Car *car)
 {
     Input in = { 0 };
-    if(blocked_car!=p->car){blocked_car=p->car;drive_attempts=0;recovery_begin=reverse_until=0;recovery_cooldown=0;drive_sample=car->pos;drive_sample_at=game_s;drive_last_progress=game_s;}
+    if(blocked_car!=p->car){blocked_car=p->car;drive_attempts=0;recovery_begin=reverse_until=0;recovery_cooldown=0;drive_sample=car->pos;drive_sample_at=game_s;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=road_s(car->pos);merge_active=false;}
     bool servicing = supplies(p, car);
     if (car_kmh(car) < 2 && servicing) { in.held = BTN_JUMP; return in; }
     int part=needed_part(car);
@@ -225,7 +275,7 @@ static Input drive(Ped *p, Car *car)
     bool urgent=car->fuel<8||sv.water<25||sv.food<25;
     int candidate=(!departing||urgent)&&game_s>=road_until?nearby_supplies(car->pos,urgent?68:34):-1;
     bool stop=candidate>=0&&(urgent||!area_seen(conts[candidate].p))&&(!departing||urgent);
-    if (stop) {
+    if (stop&&maneuver_until<=game_s&&!merge_active) {
         if (fabsf(car_speed(car)) > 1.8f) { in.held = BTN_JUMP; return in; }
         in.hit = BTN_ENTER;
         status = "DEMO  /  STOPPING TO SCAVENGE";
@@ -243,41 +293,41 @@ static Input drive(Ped *p, Car *car)
     float err = angle_delta(atan2f(d.x, d.z), atan2f(f.x, f.z));
     float speed = fabsf(car_speed(car));
     float target_speed = (world_kind == WORLD_CITY ? 10.5f : 19.0f) * (1 - fminf(.84f, fabsf(err)*.55f));
+    if(merge_active)target_speed=fminf(target_speed,6.8f);
     float signed_speed=car_speed(car);
     float front=drive_clearance(car,0,65,false);
     // Stopping distance plus reaction clearance. Brake before a collision.
     target_speed=fminf(target_speed,sqrtf(fmaxf(0,front-3.0f)*7.0f));
     if(front<4.5f)target_speed=fminf(target_speed,2.0f);
     if(game_s-drive_sample_at>=.6f){
-        if(distance(car->pos,drive_sample)>.65f){drive_last_progress=game_s;if(signed_speed>2.5f&&front>7)drive_attempts=0;}
+        float s=road_s(car->pos);if(world_kind==WORLD_CITY?distance(car->pos,drive_sample)>.65f:s>road_best_s+2.0f){drive_last_progress=game_s;road_best_s=s;if(signed_speed>2.5f&&front>7){drive_attempts=0;maneuver_count=0;}}
         drive_sample=car->pos;drive_sample_at=game_s;
     }
-    if(reverse_until>game_s){
-        float rear=drive_clearance(car,0,5,true);
-        if(rear<.9f||signed_speed< -3.0f){in.held=BTN_JUMP;return in;}
-        status="DEMO  /  REVERSING CAREFULLY";
-        in.my=-.40f;in.mx=reverse_steer;return in;
+    if(maneuver_until>game_s){
+        status=maneuver_direction<0?"DEMO  /  PLANNED THREE-POINT TURN":"DEMO  /  FOLLOWING CLEAR EXIT";
+        float clearance=drive_clearance(car,0,5,maneuver_direction<0);
+        if(clearance<.45f){maneuver_until=0;in.held=BTN_JUMP;return in;}
+        in.mx=maneuver_steer;
+        float want=maneuver_direction<0?-2.0f:3.5f;
+        in.my=Clamp((want-signed_speed)*.28f,-.58f,.72f);
+        if(maneuver_direction>0&&signed_speed<.5f&&in.my<0)in.my=0;
+        return in;
     }
-    if(reverse_until>0){reverse_until=0;recovery_cooldown=game_s+2.0f;drive_last_progress=game_s;in.held=BTN_JUMP;return in;}
-    if(speed<1.1f&&(front<4.5f||fabsf(err)>.75f||game_s-drive_last_progress>3.0f))stuck+=DT;
+    // Do not disembark merely because a turn is difficult. A driving failure
+    // changes the route/steering plan instead of triggering another scavenging trip.
+    if(speed<1.0f&&(front<4.5f||fabsf(err)>.9f||game_s-drive_last_progress>3.5f))stuck+=DT;
     else stuck=fmaxf(0,stuck-DT*2);
-    if(stuck>1.3f&&game_s>=recovery_cooldown){
-        stuck=0;drive_attempts++;
-        if(drive_attempts>=4){
-            // No endless reversing: park, get out, and resume on foot.
-            if(speed>.7f){in.held=BTN_JUMP;return in;}
-            status="DEMO  /  BLOCKED ROAD - EXITING TO SCOUT";
-            road_until=game_s+45;returning=false;walking_to=-1;stops_left=3;ntried=0;
-            scout_blocked=true;scout_until=game_s+35;scout_x=car->pos.x+world_ox;scout_z=car->pos.z+world_oz;
-            recovery_cooldown=game_s+12;drive_attempts=0;in.hit=BTN_ENTER;return in;
+    if(game_s>=recovery_cooldown&&(stuck>1.0f||((merge_active||front<7)&&speed<2.5f&&game_s-drive_last_progress>5))){
+        stuck=0;float st=0,sg=1;
+        if(choose_maneuver(car,aim,&st,&sg)){
+            maneuver_steer=st;maneuver_direction=sg;maneuver_until=game_s+(sg<0?1.9f:1.35f);
+            maneuver_count++;drive_last_progress=game_s;
+            in.mx=st;in.my=sg<0?-.45f:.65f;return in;
         }
-        float l=drive_clearance(car,-.25f,7,true),rr=drive_clearance(car,.25f,7,true);
-        if(fmaxf(l,rr)>1.4f){
-            reverse_steer=l>rr?-.65f:.65f;if(fabsf(l-rr)<.2f&&drive_attempts%2==0)reverse_steer=-reverse_steer;
-            reverse_until=game_s+1.65f;in.my=-.35f;in.mx=reverse_steer;return in;
-        }
-        // If reversing is unsafe, try a different low-speed forward approach.
-        recovery_cooldown=game_s+1.2f;
+        // Try a different legal merge point when the direct route is boxed in.
+        if(world_kind!=WORLD_CITY){merge_active=true;merge_s=road_s(car->pos)+(maneuver_count%2?8:32);maneuver_count++;}
+        recovery_cooldown=game_s+1.0f;
+        if(front<.75f){in.held=BTN_JUMP;status="DEMO  /  CHECKING ALTERNATE DRIVING ROUTE";return in;}
     }
     float steer=Clamp(-err*1.35f,-.8f,.8f);
     if(front<5.0f&&speed<3){
@@ -550,6 +600,8 @@ Input demo_control(void)
     }
     if (recovery_effect>=0&&recovery_car>=0&&cars[recovery_car].used){
         Car *c=&cars[recovery_car];
+        int effect=needed_part(c);
+        if(c->missing_parts&&effect>=0){int part=effect==E_TIRE?0:effect==E_BATTERY?4:effect==E_ENGINE?5:6;while(part<3&&!(c->missing_parts&(1u<<part)))part++;int it=car_part_item(part);bool have=false;for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&pack[j].item==it)have=true;if(have){Vector3 q=survive_demo_part_approach(recovery_car,effect);status="DEMO  /  FITTING VEHICLE COMPONENT";if(distance(p->pos,q)>.42f)return walk_to(p,q);if(survive_demo_fit_part(recovery_car,effect,&in))return in;}}
         if(distance(p->pos,c->pos)<5 && needed_part(c)>=0 && use_slot(needed_part(c))){wait_until=game_s+1;status="DEMO  /  REPAIRING DISABLED VEHICLE";return in;}
         if(needed_part(c)<0){recovery_effect=-1;returning=true;}
     }

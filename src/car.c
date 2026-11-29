@@ -86,6 +86,13 @@ static Vector3 left_h(Vector3 f) { return V(f.z, 0, -f.x); }
 
 Vector3 car_fwd(const Car *c) { return qrot(c->rot, V(0, 0, 1)); }
 float car_speed(const Car *c) { return Vector3DotProduct(c->vel, car_fwd(c)); }
+Vector3 car_part_point(const Car *c,int part){
+    const CarModel *m=&car_models[c->model];Vector3 q;
+    if(part<4){q=m->wheel_pos[part];q.x+=q.x>0?.18f:-.18f;q.y=m->wheel_r+c->wheel_comp[part];}
+    else{float x=(part==4?-.32f:part==6?.32f:0)*m->size.x;q=(Vector3){x,.80f+(part==5?.30f:0),m->size.z*.5f+.03f};}
+    return Vector3Transform(q,car_matrix(c));
+}
+int car_part_item(int part){return item_find(part<4?"tire":part==4?"battery":part==5?"engine_block":"radiator_core");}
 
 static float com_y(const Car *c) { return car_models[c->model].size.y * 0.35f; }
 
@@ -418,7 +425,7 @@ static void step_car(int ci, float dt)
     float thr = clampf(c->throttle, 0, 1), brk = clampf(c->brake, 0, 1);
     if (x->water || c->ai == AI_WRECK) thr = brk = 0;
     float power = c->health < 150 ? 0.5f : c->health < 400 ? 0.8f : 1;
-    c->stalled = c->fuel <= 0 || c->engine < 12 || c->battery <= 0;
+    c->stalled = c->fuel <= 0 || c->engine < 12 || c->battery <= 0 || (c->missing_parts&0x3fu);
     if (c->stalled && !reverse_ok_when_stalled) thr = 0;
     power *= 0.4f + 0.6f * clampf(c->engine / 70, 0, 1);
     if (c->heat > 1.0f) power *= 0.6f;
@@ -477,7 +484,7 @@ static void step_car(int ci, float dt)
         hp[w] = Vector3Add(c->pos, rw);
         hv[w] = Vector3Add(c->vel, Vector3CrossProduct(c->angvel, rw));
         Gnd r = ground_hit(hp[w], up, m->wheel_r);
-        ground[w] = r.hit;
+        ground[w] = r.hit&&!(c->missing_parts&(1u<<w));
         cl[w] = r.hit ? S_MAX - r.s : 0;
         N[w] = 0;
     }
@@ -1843,6 +1850,7 @@ void cars_draw(int pass)
         Color wt = c->ai == AI_WRECK ? (Color){ 60, 60, 60, 255 } : WHITE;
         wt.a = 0;
         for (int w = 0; w < 4; w++) {
+            if(c->missing_parts&(1u<<w))continue;
             bool left = m->wheel_pos[w].x > 0;
             float steer = 0;
             if (w < 2) steer = -ex[i].steer_s * lock_of(c, fabsf(car_speed(c)));

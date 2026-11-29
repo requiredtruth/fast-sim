@@ -1,3 +1,10 @@
+# Long Road v2.6.10 — Committed road maneuvers and detachable vehicle parts
+
+- Replace repeated scouting exits with two-stage footprint-scored forward/reverse maneuvers. Road merge target persists, forward road progress is measured, and routine scavenging cannot interrupt a maneuver. Start demo RV aligned with the road on the starting station approach.
+- Seven removable/reinstallable component sockets (four wheels, battery, engine, radiator). Aim and USE with empty hands to remove, hold the exact part and USE at its empty mount to install. Removed wheels disappear and lose suspension support; missing wheels, motor and battery prevent driving. Home vehicle missing-part state saved. Existing repairs remain for installed parts. Initial implementation uses front service sockets rather than a fully animated engine bay; component condition is not tracked per loose object.
+- Smaller demo starter kit; normal player kit unchanged. Additional procedural RV roof and utility trim.
+- Mandatory driving regression uses actual seeded demo RV start and measures 250m forward progress with at most one exit. Component conservation check covers all seven sockets. Prior navigation/placement gates remain.
+
 # Long Road v2.6.9 — Persistent trip decisions and building entry
 
 - Memorize visited and inaccessible loot by stable world key, remember stop areas in absolute coordinates across streaming/rebasing, and hold a selected target instead of switching on reused indices.

@@ -204,8 +204,10 @@ void new_game(uint32_t seed)
         if(demo_active){
             // RV is much longer than the original wagon. Spawn in the open forecourt,
             // away from pump islands and posts, with its nose pointed at the road.
-            car_at=stop_local(s,-10.0f,11.5f);car_yaw=s->yaw;
-            peds[PLAYER].pos=stop_local(s,-7.8f,10.0f);peds[PLAYER].yaw=s->yaw;
+            Vector3 heading;float station_s=road_s(s->p);
+            car_at=road_at(station_s+22,&heading);car_yaw=atan2f(heading.x,heading.z);
+            car_at=Vector3Add(car_at,(Vector3){-heading.z*2.0f,0,heading.x*2.0f});
+            peds[PLAYER].pos=Vector3Add(car_at,(Vector3){-heading.x*4.9f-heading.z*1.6f,0,-heading.z*4.9f+heading.x*1.6f});peds[PLAYER].yaw=car_yaw;
         }
         hud_log_stop(s->name, 0);
         s->visited = true;
@@ -457,7 +459,7 @@ int main(int argc, char **argv)
         // test mode: optionally play, then save a frame
         bool play = script != NULL;
         if (play) start_play();
-        if(play && !strcmp(script,"inspect") && (survive_object_test()!=0||survive_fluid_test()!=0)){fprintf(stderr,"Object handling self-test failed\n");return 2;}
+        if(play && !strcmp(script,"inspect") && (survive_object_test()!=0||survive_fluid_test()!=0||survive_part_test()!=0)){fprintf(stderr,"Object handling self-test failed\n");return 2;}
         if(play && (!strcmp(script,"cockpit") || !strcmp(script,"inspect"))) {
             for(int i=0;i<CAR_MODELS;i++) if(i!=CAR_RAIDER && (!car_models[i].cabin_glass.vaoId || !car_models[i].door[0].vaoId || !car_models[i].door[1].vaoId || !car_models[i].steering_wheel.vaoId)) {fprintf(stderr,"Missing interior mesh %d\n",i);return 2;}
             if(sv.home_car<0) return 2;
@@ -473,6 +475,8 @@ int main(int argc, char **argv)
             if(!checked){fprintf(stderr,"Room entry regression: no generated rooms found\\n");return 2;}
             fprintf(stderr,"Room entry regression PASS: %d indoor containers mapped\\n",checked);
         }
+        bool trip_test=play&&!strcmp(script,"trip");float trip_start=0;int trip_exits=0;bool trip_in=false;
+        if(trip_test){demo_active=true;new_game(seed?seed:42);start_play();demo_reset();Ped *p=&peds[PLAYER];Car *c=&cars[sv.home_car];p->car=sv.home_car;p->state=PS_IN_CAR;c->driver=PLAYER;pv[PLAYER].sit=1;p->pos=c->pos;trip_start=road_s(c->pos);trip_in=true;camera_update(&(Input){0},DT);}
         bool escape_test=play&&!strcmp(script,"escape");
         bool nav_test=play&&(!strcmp(script,"navigation")||escape_test);
         Vector3 nav_goal={0};float nav_max_side=0;int nav_bad=0;
@@ -549,6 +553,8 @@ int main(int argc, char **argv)
                 } else if(placement_test){
                     if(!survive_demo_placement_commits()){if(loop_test)in=demo_control();else survive_demo_store(sv.home_car,0,&in);}
                     if(fabsf(in.lx)+fabsf(in.ly)>.001f)placement_look_ticks++;
+                } else if(trip_test){
+                    in=demo_control();
                 } else if (!strcmp(script, "demo")) {
                     demo_active = true;
                     if (f == 0) demo_reset();
@@ -558,11 +564,12 @@ int main(int argc, char **argv)
                     in.my = f > 60 ? 0.8f : 0;
                 }
                 tick(&in);
+                if(trip_test){bool inside=peds[PLAYER].car>=0;if(trip_in&&!inside)trip_exits++;trip_in=inside;}
                 if(nav_test){Vector3 p=peds[PLAYER].pos,q=Vector3Transform(p,MatrixInvert(car_matrix(&cars[sv.home_car])));nav_max_side=fmaxf(nav_max_side,fabsf(q.x));if(!demo_nav_clear(p,.30f))nav_bad++;}
                 if(placement_test&&survive_demo_placement_commits()&&placement_test_frames<8){fprintf(stderr,"Placement committed before preview frames\n");return 2;}
             } else { title_camera(DT); world_tick(0); }
             if (t_touch) { Input dummy = { 0 }; hud_touch_update(&dummy, GetScreenWidth(), GetScreenHeight()); }
-            if (f % 4 == 0 || f == frames - 1) {
+            if (f % (trip_test?120:4) == 0 || f == frames - 1) {
                 BeginDrawing();
                 render_frame(GetScreenWidth(), GetScreenHeight());
                 hud_draw(GetScreenWidth(), GetScreenHeight());
@@ -574,7 +581,9 @@ int main(int argc, char **argv)
             }
             if(placement_test&&survive_demo_placement_commits())break;
             if(nav_test&&Vector3Distance(peds[PLAYER].pos,nav_goal)<.35f)break;
+            if(trip_test&&road_s(cars[sv.home_car].pos)-trip_start>250)break;
         }
+        if(trip_test){float progress=road_s(cars[sv.home_car].pos)-trip_start;if(progress<250||trip_exits>1){fprintf(stderr,"Trip regression failed: progress=%.1f exits=%d\\n",progress,trip_exits);return 2;}fprintf(stderr,"Trip regression PASS: progress=%.1f exits=%d\\n",progress,trip_exits);}
         if(nav_test){
             float left=Vector3Distance(peds[PLAYER].pos,nav_goal);
             if(left>.40f||nav_bad||nav_max_side<car_models[cars[sv.home_car].model].size.x*.5f+.30f){fprintf(stderr,"Navigation regression failed: distance=%.2f blocked=%d side=%.2f\n",left,nav_bad,nav_max_side);return 2;}

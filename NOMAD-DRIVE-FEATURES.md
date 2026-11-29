@@ -52,3 +52,7 @@ Official Oct 30 roadmap: additional locations and RV choices, towable vehicles/t
 4. Complete fluid and vehicle part simulation; persistent state and save/load.
 5. Broader exploration and survival content, cooperative gameplay, automated tests and Android device playtests.
 Never remove existing features without express permission. Keep the compressed procedural game below the established 100 MB cap.
+
+## v2.6.10 implementation update
+- Partial physical part assembly: four wheels, battery, engine, radiator. Actual sockets, carry/remove/refit, missing-part drivability and save state. Full opening hood, component condition carried with each object, and additional detachable accessories are still outstanding.
+- Road recovery now chooses maneuvers while remaining aboard rather than repeatedly scouting and re-entering; road-distance regression added.

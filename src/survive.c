@@ -261,6 +261,8 @@ bool item_use(int it)
         if (ci < 0) { hud_msg("Stand next to a car to fit that", 2.5f); return false; }
         Car *c = &cars[ci];
         if (c->ai == AI_WRECK) { hud_msg("That car is burnt out", 2); return false; }
+        unsigned mask=t->effect==E_TIRE?15:t->effect==E_BATTERY?16:t->effect==E_ENGINE?32:t->effect==E_RADIATOR?64:0;
+        if(c->missing_parts&mask){hud_msg("Aim at the empty mounting point and use the matching part",2);return false;}
         if (t->effect == E_ENGINE) {
             if (t->value >= 30 && !need_tool("toolkit", "work on the engine")) return false;
             if (c->engine >= 99) { hud_msg("The engine is fine", 2); return false; }
@@ -947,9 +949,17 @@ static bool placement_preview(void){
     return ghost_valid=placement_target(&ghost_pos);
 }
 bool placement_can_confirm(void){return placement_preview();}
-enum { HAND_NONE,HAND_ITEM,HAND_CARGO,HAND_LID,HAND_CONTAINER,HAND_DOOR };
+enum { HAND_NONE,HAND_ITEM,HAND_CARGO,HAND_LID,HAND_CONTAINER,HAND_DOOR,HAND_PART };
 static int hand_target_kind,hand_target_index,hand_target_part;
 static char hand_prompt[80];
+static bool part_swap(int ci,int j){
+    if(ci<0||ci>=MAX_CARS||j<0||j>6||!cars[ci].used||fabsf(car_speed(&cars[ci]))>.5f||cars[ci].driver>=0)return false;
+    Car *c=&cars[ci];unsigned bit=1u<<j;int it=car_part_item(j);if(it<0)return false;
+    Slot *s=&pack[hand_slot];float *condition=j<4?&c->tire[j]:j==4?&c->battery:j==5?&c->engine:&c->radiator;
+    if(c->missing_parts&bit){if(!s->n||s->item!=it)return false;s->n--;c->missing_parts&=~bit;*condition=100;hud_msg("Part installed",2);}
+    else{if(s->n||!hand_receive(it,1))return false;c->missing_parts|=bit;*condition=0;hud_msg("Part removed - carry or place it",2);}
+    survive_use_visual(it);ped_play(PLAYER,A_INTERACT);sfx(S_RELOAD,c->pos,.65f,.75f);return true;
+}
 static const char *physical_prompt(void){
     hand_target_kind=HAND_NONE;
     if(peds[PLAYER].car>=0||peds[PLAYER].state==PS_DEAD||peds[PLAYER].state==PS_RAGDOLL)return NULL;
@@ -975,6 +985,15 @@ static const char *physical_prompt(void){
         Slot s=hand_target_kind==HAND_ITEM?cont_items[hand_target_index][hand_target_part]:car_items(hand_target_index)[hand_target_part];
         snprintf(hand_prompt,sizeof hand_prompt,"Pick up %s",items[s.item].name);return hand_prompt;
     }
+    // A selected matching part fits only its own empty socket. Empty hands can remove a mounted part.
+    for(int i=0;i<MAX_CARS;i++)if(cars[i].used&&cars[i].driver<0&&fabsf(car_speed(&cars[i]))<.5f&&dist_xz(cars[i].pos,peds[PLAYER].pos)<7){
+        for(int j=0;j<7;j++){
+            int it=car_part_item(j);if(it<0)continue;bool absent=(cars[i].missing_parts&(1u<<j))!=0;Slot s=pack[hand_slot];
+            if(absent?(!s.n||s.item!=it):(s.n||demo_active))continue;
+            float q=aim_error(car_part_point(&cars[i],j),.25f);if(q<best){best=q;hand_target_kind=HAND_PART;hand_target_index=i;hand_target_part=j;}
+        }
+    }
+    if(hand_target_kind==HAND_PART){int it=car_part_item(hand_target_part);snprintf(hand_prompt,sizeof hand_prompt,"%s %s",(cars[hand_target_index].missing_parts&(1u<<hand_target_part))?"Fit":"Remove",items[it].name);return hand_prompt;}
     int side=0,ci=door_target(&side);
     if(ci>=0){hand_target_kind=HAND_DOOR;hand_target_index=ci;hand_target_part=side;return cars[ci].door_open[side]?"Close door":"Open door";}
     for(int i=0;i<MAX_CARS;i++)if(rear_access(i)){
@@ -1005,6 +1024,7 @@ static bool physical_action(int kind,int i,int j){
     case HAND_CARGO:{if(cargo_supports_another(i,j)){hud_msg("Remove the items stacked on top first",2);return true;}Slot *s=&car_items(i)[j];if(hand_receive(s->item,s->n)){int it=s->item;s->n=0;local_cargo_placed[i][j]=false;survive_use_visual(it);sfx(S_PICKUP,peds[PLAYER].pos,.6f,1);}return true;}
     case HAND_LID:cars[i].trunk_open=!cars[i].trunk_open;init_car_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
     case HAND_CONTAINER:conts[i].opened=!conts[i].opened;ensure_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
+    case HAND_PART:return part_swap(i,j);
     case HAND_DOOR:cars[i].door_open[j]=!cars[i].door_open[j];sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
     default:return false;
     }
@@ -1041,6 +1061,9 @@ bool survive_demo_can_reach(int ci,int effect,Vector3 from){
         if(clear_reach(from,q))return true;
     }return false;
 }
+static int repair_socket(int ci,int effect){if(ci<0||ci>=MAX_CARS||!cars[ci].used)return -1;for(int j=0;j<7;j++)if((cars[ci].missing_parts&(1u<<j))&&((j<4&&effect==E_TIRE)||(j==4&&effect==E_BATTERY)||(j==5&&effect==E_ENGINE)||(j==6&&effect==E_RADIATOR)))return j;return -1;}
+Vector3 survive_demo_part_approach(int ci,int effect){int j=repair_socket(ci,effect);Car *c=&cars[ci];if(j<0)return c->pos;Vector3 q=car_part_point(c,j),d=Vector3Subtract(q,c->pos);if(j<4){Vector3 local=car_models[c->model].wheel_pos[j];d=Vector3RotateByQuaternion((Vector3){local.x>0?1:-1,0,0},c->rot);}else d=car_fwd(c);d.y=0;q=Vector3Add(q,Vector3Scale(Vector3Normalize(d),.9f));q.y=ground_y(q.x,q.z);return q;}
+bool survive_demo_fit_part(int ci,int effect,Input *in){int j=repair_socket(ci,effect);if(j<0)return false;int it=car_part_item(j),slot=-1;for(int k=0;k<PACK_SLOTS;k++)if(pack[k].n&&pack[k].item==it){slot=k;break;}if(slot<0)return false;if(hand_slot!=slot)hand_select(slot);demo_look_at(car_part_point(&cars[ci],j),in);if(physical_prompt()&&hand_target_kind==HAND_PART&&hand_target_index==ci&&hand_target_part==j){in->hit|=BTN_USE;in->held|=BTN_USE;}return true;}
 int survive_demo_collect(int ci,int effect,Input *in){
     if(ci<0||ci>=MAX_CONTS||!conts[ci].used||peds[PLAYER].car>=0)return 0;
     Cont *c=&conts[ci];
@@ -1669,6 +1692,12 @@ static void item_draw(int item,Vector3 pos,float angle,bool preview) { item_draw
 void survive_draw(int pass)
 {
     estate_draw(pass);
+    for(int i=0;i<MAX_CARS;i++)if(cars[i].used&&cars[i].driver<0&&dist_xz(cars[i].pos,cam.position)<8){
+        Car *c=&cars[i];for(int j=4;j<7;j++){int it=car_part_item(j);Vector3 q=car_part_point(c,j);q.y-=.10f;
+            if(!(c->missing_parts&(1u<<j))){Vector3 fw=car_fwd(c);item_draw_scaled(it,q,atan2f(fw.x,fw.z),false,.72f);}
+            else{Matrix m=MatrixMultiply(MatrixScale(.23f,.16f,.08f),MatrixTranslate(q.x,q.y+.12f,q.z));draw_mesh(estate_cube,m,(Color){60,66,65,255},MAT_PROP);}
+        }
+    }
     {
         for(int i=0;i<MAX_CONTS;i++){
             Cont *c=&conts[i];if(!c->used||!physical_kind(c->kind)||dist_xz(c->p,cam.position)>26)continue;
@@ -1766,11 +1795,16 @@ void survive_reset(uint32_t seed)
     memset(cargo, 0, sizeof cargo);
     memset(cont_rolled, 0, sizeof cont_rolled);
     memset(parked_cargo,0,sizeof parked_cargo);memset(parked_loaded,0,sizeof parked_loaded);memset(local_cargo_placed,0,sizeof local_cargo_placed);hand_slot=0;
-    for (int i = 0; i < nstart; i++) {int left=pack_add(pack,PACK_SLOTS,start_kit[i].item,start_kit[i].n);if(left)pack_add(cargo,CARGO_SLOTS,start_kit[i].item,left);}
-    pack_add(cargo, CARGO_SLOTS, find_id("gas_can"), 1);
-    pack_add(cargo, CARGO_SLOTS, find_id("jug"), 1);
-    pack_add(cargo, CARGO_SLOTS, find_id("jerky"), 2);
-    pack_add(cargo, CARGO_SLOTS, find_id("patch"), 1);
+    if(demo_active){
+        pack_add(pack,PACK_SLOTS,find_id("water"),1);pack_add(pack,PACK_SLOTS,find_id("beans"),1);pack_add(pack,PACK_SLOTS,find_id("gas_empty"),1);pack_add(pack,PACK_SLOTS,find_id("bandage"),1);
+        pack_add(cargo,CARGO_SLOTS,find_id("siphon"),1);
+    }else{
+        for (int i = 0; i < nstart; i++) {int left=pack_add(pack,PACK_SLOTS,start_kit[i].item,start_kit[i].n);if(left)pack_add(cargo,CARGO_SLOTS,start_kit[i].item,left);}
+        pack_add(cargo, CARGO_SLOTS, find_id("gas_can"), 1);
+        pack_add(cargo, CARGO_SLOTS, find_id("jug"), 1);
+        pack_add(cargo, CARGO_SLOTS, find_id("jerky"), 2);
+        pack_add(cargo, CARGO_SLOTS, find_id("patch"), 1);
+    }
     search_ci = -1; loot_ci = -1; trade_with = -1; car_view = -1;
     fish_t = act_t = -1; last_s = -1; save_cd = 60;
     msg_cd = search_t = sleep_fade = 0;
@@ -1833,6 +1867,7 @@ bool game_save(void)
                       c->pos.x + world_ox, (double)c->pos.y, c->pos.z + world_oz, (double)atan2f(f.x, f.z), c->fuel, c->engine,
                       c->tire[0], c->tire[1], c->tire[2], c->tire[3], c->battery, c->radiator, c->health, c->armor,
                       c->paint.r, c->paint.g, c->paint.b, p->car == sv.home_car);
+        w+=snprintf(w,end-w,"missing_parts=%u\n",c->missing_parts);
     }
     if (sv.camp_on) w += snprintf(w, end - w, "camp=%.3f %.3f %.3f %.1f %d\n", sv.camp_p.x + world_ox, (double)sv.camp_p.y, sv.camp_p.z + world_oz, sv.camp_fire, sv.tent);
     w += snprintf(w, end - w, "bleed=%.3f\n", sv.bleed);
@@ -1982,6 +2017,7 @@ bool game_load(void)
                 c->fuel = fuel; c->engine = eng; c->tire[0] = t0; c->tire[1] = t1; c->tire[2] = t2; c->tire[3] = t3;
                 c->battery = bat; c->radiator = rad; c->health = hp; c->armor = armor; c->owned = true;
                 c->paint = (Color){ (unsigned char)r, (unsigned char)g, (unsigned char)b, 255 };
+                char *mp=strstr(text,"\nmissing_parts=");if(mp)sscanf(mp,"\nmissing_parts=%u",&c->missing_parts);c->missing_parts&=127;
                 sv.home_car = ci;
                 if (inside) { c->driver = PLAYER; p->car = ci; p->state = PS_IN_CAR; pv[PLAYER].sit = 1; p->pos = c->pos; }
             }
@@ -2033,6 +2069,11 @@ bool game_load(void)
 }
 
 int loot_force(int ci) { loot_open(ci); ui_screen=UI_LOOT; return 0; }
+int survive_part_test(void){
+    int ci=sv.home_car;if(ci<0)return 1;Car saved=cars[ci];Slot old[PACK_SLOTS];memcpy(old,pack,sizeof old);int hs=hand_slot;memset(pack,0,sizeof old);hand_slot=0;cars[ci].vel=(Vector3){0};cars[ci].driver=-1;int err=0;
+    for(int j=0;j<7;j++){if(!part_swap(ci,j)||!(cars[ci].missing_parts&(1u<<j))||pack[hand_slot].n!=1||pack[hand_slot].item!=car_part_item(j)){err=2;break;}if(!part_swap(ci,j)||cars[ci].missing_parts||pack[hand_slot].n){err=3;break;}}
+    cars[ci]=saved;memcpy(pack,old,sizeof old);hand_slot=hs;return err;
+}
 int survive_object_test(void){
     if(PACK_SLOTS!=5||nitems<1)return 1;
     Slot saved[PACK_SLOTS];memcpy(saved,pack,sizeof saved);memset(pack,0,sizeof pack);hand_slot=0;

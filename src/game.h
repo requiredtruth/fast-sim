@@ -228,6 +228,7 @@ typedef struct {
     float radiator;        // 0..100, overheats when low
     float heat;            // engine temperature 0..1.3, > 1 damages
     bool armor, stalled, owned;
+    unsigned missing_parts; // bits 0-3 wheels, 4 battery, 5 engine, 6 radiator
     bool trunk_open;
     float trunk_angle;
     bool door_open[2];
@@ -244,6 +245,11 @@ void car_damage(int c, float dmg, Vector3 at, int attacker);
 Matrix car_matrix(const Car *c);
 Vector3 car_fwd(const Car *c);
 float car_speed(const Car *c);
+Vector3 car_part_point(const Car *c,int part);
+int car_part_item(int part);
+int survive_part_test(void);
+bool survive_demo_fit_part(int ci,int effect,Input *in);
+Vector3 survive_demo_part_approach(int ci,int effect);
 void cars_tick(float dt);
 void cars_draw(int pass);
 void cars_draw_glass(void);

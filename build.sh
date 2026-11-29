@@ -72,6 +72,9 @@ build_linux() {
         timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play escape --shot "$OUT/LongRoad-escape.png" --at 25 2>&1 | tee build/smoke-escape.log
         grep -q 'Navigation regression PASS: escaped safety margin' build/smoke-escape.log
         [[ -s "$OUT/LongRoad-escape.png" ]]
+        timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play trip --shot "$OUT/LongRoad-trip.png" --at 65 2>&1 | tee build/smoke-trip.log
+        grep -q 'Trip regression PASS' build/smoke-trip.log
+        [[ -s "$OUT/LongRoad-trip.png" ]]
         if grep -Ei 'shader error|link error|framebuffer .* incomplete' build/smoke-placement.log; then exit 1; fi
     fi
 }

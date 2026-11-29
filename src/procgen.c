@@ -475,6 +475,10 @@ static void build_car(int id, CarSpec s)
             mb_box(&m,V3(-W+.10f,floor+.35f,bz0+2.10f),V3(-.12f,floor+.52f,bz1-.10f),rgba(0xd9d3be,0));
             mb_box(&m,V3(.50f,floor,bz0+2.15f),V3(W-.10f,floor+.86f,bz1-.10f),rgba(0x9b7955,0));
             mb_box(&m,V3(.48f,floor+.86f,bz0+2.13f),V3(W-.08f,floor+.92f,bz1-.08f),rgba(0xddd2b8,0));
+            // Exterior trim, roof vents, utility hatches, and contrasting interior details.
+            mb_box(&m,V3(-.37f,s.roof+.35f,bz0+1.0f),V3(.37f,s.roof+.43f,bz0+1.72f),rgba(0x666d69,0));
+            mb_box(&m,V3(-.29f,s.roof+.43f,bz0+1.08f),V3(.29f,s.roof+.49f,bz0+1.64f),rgba(0xb6c3bc,0));
+            for(int sd=-1;sd<=1;sd+=2){float xx=sd*(W+.067f);mb_box(&m,V3(xx-.014f,floor+.12f,bz0+.44f),V3(xx+.014f,floor+.48f,bz0+1.15f),rgba(0x4d514d,0));mb_box(&m,V3(xx-.022f,floor+.17f,bz0+.50f),V3(xx+.022f,floor+.43f,bz0+1.09f),rgba(0xc9c7b9,0));}
             // Exterior motorhome side stripe and framed windows.
             for(int sd=-1;sd<=1;sd+=2){float x=sd*(W+.061f);
                 mb_box(&m,V3(x-.012f,floor+.66f,bz0+.15f),V3(x+.012f,floor+.76f,bz1-.15f),rgba(0x387d78,0));

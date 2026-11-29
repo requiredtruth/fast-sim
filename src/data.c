@@ -62,6 +62,7 @@ static const char *BASE =
 "item id=patch name=\"Tyre patch kit\" kind=part tire=45 weight=0.3 stack=4 price=14 icon=tire color=806040 loot=toolbox:4,trunk:2,shelf:1 desc=\"Plugs a puncture.\"\n"
 "item id=battery name=\"Car battery\" kind=part battery=100 weight=12 stack=1 price=50 icon=battery color=3060a0 loot=toolbox:2,trunk:1 desc=\"Twelve volts of hope.\"\n"
 "item id=coolant name=\"Coolant\" kind=part radiator=45 weight=2 stack=3 price=16 icon=bottle color=40d060 loot=toolbox:3,shelf:2,trunk:2 desc=\"Keeps the engine from cooking.\"\n"
+"item id=engine_block name=\"Replacement engine\" kind=part engine=100 weight=18 stack=1 price=125 icon=gear color=777e80 loot=toolbox:1,crate:1 desc=\"Fit into the vacant motor mount at the front of a parked vehicle.\"\n"
 "item id=engine_parts name=\"Engine parts\" kind=part engine=40 weight=4 stack=3 price=55 icon=gear color=8a8a8a loot=toolbox:3,trunk:1,crate:1 desc=\"Belts, gaskets, a pump. Needs a toolkit.\"\n"
 "item id=plugs name=\"Spark plugs\" kind=part engine=15 weight=0.2 stack=6 price=15 icon=gear color=c0c0c0 loot=toolbox:4,shelf:1,trunk:1 desc=\"Smooths out a rough idle.\"\n"
 "item id=oil name=\"Motor oil\" kind=part engine=10 weight=1 stack=4 price=10 icon=bottle color=c0a020 loot=toolbox:3,shelf:3,trunk:2 desc=\"A top-up for a thirsty engine.\"\n"
