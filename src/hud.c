@@ -590,8 +590,8 @@ static bool tc_down[TC_COUNT];
 static Vector2 joy_c;
 static Vector2 joy_v;
 
-static Rectangle hot_rect(int i){float t=58*S;return rect(W*.5f-2.5f*(t+5*S)+i*(t+5*S),H-70*S,t,t);}
-static Rectangle hand_action_rect(int i){return rect(W*.5f-130*S+i*135*S,H-120*S,125*S,42*S);}
+static Rectangle hot_rect(int i){float t=72*S,g=6*S;return rect(W*.5f-(5*t+4*g)*.5f+i*(t+g),H-86*S,t,t);}
+static Rectangle hand_action_rect(int i){return rect(W*.5f-130*S+i*135*S,H-143*S,125*S,44*S);}
 static void layout_touch(bool in_car)
 {
     memset(tc_r, 0, sizeof tc_r);
@@ -1429,13 +1429,13 @@ void hud_draw(int w, int h)
             } else text("X RECLAIM   Z PAINT",W*.5f,H-60*S,14*S,SAND,1);
         }
         if(placement_active()&&!demo_active){
-            text("Aim at a surface or open cargo bay",W*.5f,H-155*S,13*S,SAND,1);
-            if(button(rect(W*.5f-120*S,H-190*S,112*S,32*S),"ROTATE",true))placement_rotate();
-            if(button(rect(W*.5f+8*S,H-190*S,112*S,32*S),"CANCEL",true))placement_cancel();
+            text("Aim at a surface or open cargo bay",W*.5f,H-215*S,13*S,SAND,1);
+            if(button(rect(W*.5f-120*S,H-250*S,112*S,32*S),"ROTATE",true))placement_rotate();
+            if(button(rect(W*.5f+8*S,H-250*S,112*S,32*S),"CANCEL",true))placement_cancel();
         }
         if (demo_active) {
-            panel(rect(W * .5f - 170 * S, H - 87 * S, 340 * S, 38 * S), PANEL);
-            text(demo_status(), W * .5f, H - 78 * S, 14 * S, SAND, 1);
+            panel(rect(W * .5f - 170 * S, H - 214 * S, 340 * S, 38 * S), PANEL);
+            text(demo_status(), W * .5f, H - 205 * S, 14 * S, SAND, 1);
         }
         next_stop();
         car_gauges();
@@ -1444,17 +1444,19 @@ void hud_draw(int w, int h)
         search_ring();
         danger_overlay();
         prompt_line();
-        if(ui_screen==UI_NONE&&!demo_active){
+        if(ui_screen==UI_NONE){
             for(int j=0;j<PACK_SLOTS;j++){
-                Rectangle r=hot_rect(j);item_tile(r,pack[j],j==hand_slot,false);
+                Rectangle r=hot_rect(j);DrawRectangleRounded(r,.12f,4,(Color){12,20,25,235});item_tile(r,pack[j],j==hand_slot,false);
                 char b[8];snprintf(b,sizeof b,"%d",j+1);text(b,r.x+5*S,r.y+3*S,11*S,INK,0);
-                if(!touch_ui&&clicked(r))hand_select(j);
+                if(!demo_active&&!touch_ui&&clicked(r))hand_select(j);
             }
             if(pack[hand_slot].n>0){
-                text(items[pack[hand_slot].item].name,W*.5f,H-139*S,14*S,SAND,1);
+                text(items[pack[hand_slot].item].name,W*.5f,H-161*S,15*S,SAND,1);
+                if(!demo_active){
                 bool place=button(hand_action_rect(0),placement_active()?"PLACE HERE":"PLACE (G)",peds[PLAYER].car<0);
                 bool use=button(hand_action_rect(1),"USE ITEM (T)",true);
                 if(!touch_ui&&place)hand_place();if(!touch_ui&&use)hand_use();
+                }
             }
         }
         messages();

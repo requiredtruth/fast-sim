@@ -560,7 +560,7 @@ static void placement_confirm(void)
     if(cell>=0){
         Slot *dst=car_items(ci_car);dst[cell]=(Slot){slot->item,1};
         local_cargo_pos[ci_car][cell]=aim_cargo_point;local_cargo_placed[ci_car][cell]=true;
-        slot->n--;placement_cancel();sfx(S_PICKUP,peds[PLAYER].pos,.6f,.85f);return;
+        slot->n--;visual_until=0;placement_cancel();sfx(S_PICKUP,peds[PLAYER].pos,.6f,.85f);return;
     }
     if (!placement_target(&p)) { hud_msg("Aim at dry ground or a flat surface in reach", 2); return; }
     if (estate_piece(slot->item)) {
@@ -578,7 +578,7 @@ static void placement_confirm(void)
     c->yaw = place_yaw;
     cont_items[ci][0] = (Slot){ .item = slot->item, .n = 1 };
     slot->n--;
-    placement_cancel();
+    visual_until=0;placement_cancel();
     sfx(S_PICKUP, p, .6f, .85f);
 }
 
@@ -787,7 +787,7 @@ static bool hand_receive(int it,int n){
 }
 void hand_place(void){
     if(peds[PLAYER].car>=0||pack[hand_slot].n<=0)return;
-    if(!placement_active())placement_begin(hand_slot);
+    if(!placement_active()){placement_begin(hand_slot);return;}
     placement_confirm();
 }
 void hand_use(void){
@@ -858,7 +858,7 @@ static int hand_target_kind,hand_target_index,hand_target_part;
 static char hand_prompt[80];
 static const char *physical_prompt(void){
     hand_target_kind=HAND_NONE;
-    if(demo_active||peds[PLAYER].car>=0||peds[PLAYER].state==PS_DEAD||peds[PLAYER].state==PS_RAGDOLL)return NULL;
+    if(peds[PLAYER].car>=0||peds[PLAYER].state==PS_DEAD||peds[PLAYER].state==PS_RAGDOLL)return NULL;
     float best=1000;
     // Select actual object meshes at their world positions, not the nearest container.
     for(int i=0;i<MAX_CONTS;i++){
@@ -895,10 +895,8 @@ static const char *physical_prompt(void){
     if(hand_target_kind==HAND_CONTAINER)return conts[hand_target_index].opened?"Close compartment":"Open compartment";
     return NULL;
 }
-static bool physical_interact(void){
-    if(!physical_prompt())return false;
-    int i=hand_target_index,j=hand_target_part;
-    switch(hand_target_kind){
+static bool physical_action(int kind,int i,int j){
+    switch(kind){
     case HAND_ITEM:{
         Cont *c=&conts[i];Slot *s=&cont_items[i][j];
         if(hand_receive(s->item,s->n)){
@@ -914,6 +912,56 @@ static bool physical_interact(void){
     case HAND_DOOR:cars[i].door_open[j]=!cars[i].door_open[j];sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
     default:return false;
     }
+}
+static bool physical_interact(void){
+    return physical_prompt() && physical_action(hand_target_kind,hand_target_index,hand_target_part);
+}
+// Autoplay uses the same object transfer as a manual pickup, one object at a time.
+// Look at the actual mesh before transferring it; opening a lid is its own action.
+int survive_demo_collect(int ci,int effect){
+    if(ci<0||ci>=MAX_CONTS||!conts[ci].used||peds[PLAYER].car>=0)return 0;
+    Cont *c=&conts[ci];
+    if(!physical_kind(c->kind)||dist_xz(c->p,peds[PLAYER].pos)>2.4f)return 0;
+    ensure_loot(ci);
+    if(container_closed_kind(c->kind)&&!c->opened){
+        physical_action(HAND_CONTAINER,ci,0);ped_play(PLAYER,A_INTERACT);return 1;
+    }
+    if(container_closed_kind(c->kind)&&c->open_angle<.30f)return 1;
+    int best=-1;
+    for(int j=0;j<8;j++){
+        Slot s=cont_items[ci][j];if(s.n<=0)continue;
+        if(effect>=0&&items[s.item].effect!=effect)continue;
+        for(int k=0;k<PACK_SLOTS;k++){
+            if((!pack[k].n||pack[k].item==s.item)&&pack[k].n+s.n<=items[s.item].stack){best=j;break;}
+        }
+        if(best>=0)break;
+    }
+    if(best<0)return 0;
+    extern float cam_yaw,cam_pitch;
+    Vector3 q=object_pos(ci,best);q.y+=.10f;
+    Vector3 d=Vector3Subtract(q,cam.position);
+    float yaw=atan2f(d.x,d.z),pitch=Clamp(atan2f(d.y,hypotf(d.x,d.z)),-1.15f,.85f);
+    if(fabsf(remainderf(yaw-cam_yaw,2*PI))>.08f||fabsf(pitch-cam_pitch)>.08f){
+        cam_yaw=yaw;cam_pitch=Clamp(pitch,-1.15f,.85f);return 1;
+    }
+    physical_action(HAND_ITEM,ci,best);ped_play(PLAYER,A_INTERACT);return 2;
+}
+bool survive_demo_store(int ci,int slot){
+    if(slot<0||slot>=PACK_SLOTS||!pack[slot].n||!rear_access(ci))return false;
+    if(!cargo_access(ci)){physical_action(HAND_LID,ci,0);return true;}
+    init_car_loot(ci);Slot *dst=car_items(ci);
+    for(int j=0;j<CARGO_SLOTS;j++)if(!dst[j].n){
+        hand_select(slot);dst[j]=(Slot){pack[slot].item,1};pack[slot].n--;
+        local_cargo_placed[ci][j]=false;survive_use_visual(dst[j].item);
+        ped_play(PLAYER,A_INTERACT);sfx(S_PICKUP,peds[PLAYER].pos,.6f,.85f);return true;
+    }
+    return false;
+}
+bool survive_demo_has_item(int ci,int effect){
+    if(ci<0||ci>=MAX_CONTS||!conts[ci].used||!physical_kind(conts[ci].kind))return false;
+    ensure_loot(ci);
+    for(int j=0;j<8;j++)if(cont_items[ci][j].n>0&&(effect<0||items[cont_items[ci][j].item].effect==effect))return true;
+    return false;
 }
 static void cabinet_panel(Cont *c){
     int kind=c->kind;float width=kind==CT_CRATE?1:kind==CT_LOCKER?.9f:.8f;
@@ -1062,7 +1110,7 @@ const char *survive_prompt(void)
     Ped *p = &peds[PLAYER];
     prompt_kind = PK_NONE;
     if (!p->used || p->state == PS_DEAD || p->state == PS_RAGDOLL || search_ci >= 0) return NULL;
-    if(!demo_active&&p->car<0){const char *physical=physical_prompt();if(physical)return physical;}
+    if(p->car<0){const char *physical=physical_prompt();if(physical)return physical;}
     const char *edit = estate_prompt();
     if (edit) return edit;
     if (p->car >= 0) {
@@ -1085,7 +1133,7 @@ const char *survive_prompt(void)
     if (ci >= 0) {
         Cont *c = &conts[ci];
         prompt_ci = ci;
-        if(!demo_active&&(physical_kind(c->kind)||c->kind==CT_TRUNK))return NULL;
+        if(physical_kind(c->kind)||c->kind==CT_TRUNK)return NULL;
         if (c->placed) { prompt_kind = PK_LOOT; return "Pick up item"; }
         switch (c->kind) {
         case CT_PUMP: prompt_kind = PK_PUMP; return "Hand-pump the tank";
@@ -1142,7 +1190,7 @@ bool survive_search(int ci)
 
 void survive_interact(void)
 {
-    if(!demo_active&&physical_interact()){placement_cancel();return;}
+    if(physical_interact()){placement_cancel();return;}
     if (placement_active()) { placement_confirm(); return; }
     if (estate_use(false)) return;
     Ped *p = &peds[PLAYER];
@@ -1305,7 +1353,7 @@ void survive_tick(float dt)
         hud_log_stop(stops[st].name, sv.km);
     }
     // Physical contents are generated on proximity, never as a consequence of a search dialog.
-    if(!demo_active)for(int i=0;i<MAX_CONTS;i++)if(conts[i].used&&physical_kind(conts[i].kind)&&dist_xz(conts[i].p,p->pos)<26){
+    for(int i=0;i<MAX_CONTS;i++)if(conts[i].used&&physical_kind(conts[i].kind)&&dist_xz(conts[i].p,p->pos)<26){
         ensure_loot(i);if(container_closed_kind(conts[i].kind))conts[i].open_angle+=((conts[i].opened?1.35f:0)-conts[i].open_angle)*fminf(1,dt*10);
     }
     // searching takes a moment
@@ -1367,7 +1415,7 @@ static void item_draw(int item,Vector3 pos,float angle,bool preview) { item_draw
 void survive_draw(int pass)
 {
     estate_draw(pass);
-    if(!demo_active){
+    {
         for(int i=0;i<MAX_CONTS;i++){
             Cont *c=&conts[i];if(!c->used||!physical_kind(c->kind)||dist_xz(c->p,cam.position)>26)continue;
             if(container_closed_kind(c->kind)){cabinet_panel(c);if(c->open_angle<.30f)continue;}
@@ -1381,9 +1429,9 @@ void survive_draw(int pass)
             for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n>0)item_draw_scaled(inv[j].item,car_object_pos(i,j),yaw,false,.50f);
         }
     }
-    if(pass==PASS_MAIN && camera_first_person() && ui_screen==UI_NONE && !demo_active) {
+    if(pass==PASS_MAIN && camera_first_person() && ui_screen==UI_NONE) {
         float remaining=visual_until-(float)GetTime();
-        int held=remaining>0?visual_item:pack[hand_slot].n>0?pack[hand_slot].item:-1;
+        int held=pack[hand_slot].n>0?pack[hand_slot].item:remaining>0?visual_item:-1;
         if(held>=0 || search_ci>=0) {
             Vector3 d=Vector3Normalize(Vector3Subtract(cam.target,cam.position));
             Vector3 right=Vector3Normalize(Vector3CrossProduct(d,(Vector3){0,1,0}));
@@ -1404,7 +1452,7 @@ void survive_draw(int pass)
     }
     for (int i = 0; i < MAX_CONTS; i++) {
         Cont *c = &conts[i];
-        if (!demo_active || !c->used || c->kind != CT_BAG || dist_xz(c->p, cam.position) > 26) continue;
+        if (!c->used || c->kind != CT_BAG || physical_kind(c->kind) || dist_xz(c->p, cam.position) > 26) continue;
         if (c->key < DROP_BASE) {
             draw_mesh(prop_mesh[PROP_BAG], MatrixTranslate(c->p.x, c->p.y, c->p.z), WHITE, MAT_PROP);
             continue;

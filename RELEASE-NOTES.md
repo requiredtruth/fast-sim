@@ -1,3 +1,11 @@
+# Long Road v2.6.1 — Physical carry and demo recovery
+
+- Five high-contrast carry slots remain visible in manual play and autoplay.
+- Autoplay opens physical compartments, aims at individual objects and transfers one visible item at a time through the same pickup action as manual play.
+- Placement is a two-step preview and confirm; placed items stay in the world or cargo.
+- Demo checks battery, engine and fuel; exits disabled cars, seeks matching supplies, considers roadworthy alternatives and continues on foot instead of repeating ignition attempts.
+- Retains existing worlds, crafting, combat, controls and procedural assets.
+
 # v2.6.0 — Object-first survival
 
 - Five selectable carry slots instead of a backpack screen. The selected item is held visibly in first person. Tap a slot or press 1–5; aim and USE to open or pick up; PLACE/G sets a physical item on a surface or in a reachable open cargo bay; USE ITEM/T consumes or applies it. Crafting and vehicle repair remain separate screens.

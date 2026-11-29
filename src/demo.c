@@ -9,6 +9,9 @@ static float road_until, wait_until, stuck, reverse_until;
 static float walk_best, walk_deadline;
 static int stops_left, walking_to, city_lane;
 static bool returning, at_shop_door;
+static int recovery_effect, recovery_car;
+static float recovery_retry, travel_deadline;
+static Vector3 last_walk;
 static Vector3 trail[128];
 static int trail_n;
 static const char *status;
@@ -25,6 +28,7 @@ void demo_reset(void)
     stops_left = 3;
     walking_to = city_lane = -1;
     returning = false;
+    recovery_effect=-1;recovery_car=-1;recovery_retry=0;travel_deadline=0;
     at_shop_door = false;
     trail_n = 0;
     ntried = 0;
@@ -39,14 +43,14 @@ static float angle_delta(float a, float b) { return remainderf(a - b, 2 * PI); }
 static bool use_slot(int effect)
 {
     for (int i = 0; i < PACK_SLOTS; i++) {
-        if (pack[i].n > 0 && items[pack[i].item].effect == effect && item_use(pack[i].item)) return true;
+        if (pack[i].n > 0 && items[pack[i].item].effect == effect) { int it=pack[i].item;hand_select(i);if(item_use(it)){survive_use_visual(it);return true;} }
     }
     int home = sv.home_car;
     if (home < 0 || !cars[home].used || distance(cars[home].pos, peds[PLAYER].pos) > 10) return false;
     for (int i = 0; i < CARGO_SLOTS; i++) {
         if (cargo[i].n <= 0 || items[cargo[i].item].effect != effect) continue;
         int item = cargo[i].item;
-        if (cargo_move(false, i) && item_use(item)) return true;
+        if (cargo_move(false, i)) { for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n>0&&pack[j].item==item){hand_select(j);break;} if(item_use(item)){survive_use_visual(item);return true;} }
     }
     return false;
 }
@@ -123,13 +127,16 @@ static Vector3 highway_aim(const Car *car)
     return Vector3Add(aim, (Vector3){ -d.z * 1.85f, 0, d.x * 1.85f });
 }
 
+static int needed_part(const Car *c){return c->battery<=0?E_BATTERY:c->fuel<=0?E_FUEL:c->engine<12?E_ENGINE:-1;}
 static int nearby_supplies(Vector3 from, float max_range)
 {
     float best = max_range;
     int chosen = -1;
     for (int i = 0; i < MAX_CONTS; i++) {
         Cont *c = &conts[i];
-        if (!c->used || c->searched || c->placed || c->kind == CT_TRADER || c->kind == CT_BENCH) continue;
+        if (!c->used || c->kind == CT_TRADER || c->kind == CT_BENCH) continue;
+        float range=distance(c->p,from);if(range>=best)continue;
+        if(!survive_demo_has_item(i,recovery_effect)&&!(recovery_effect==E_FUEL&&c->kind==CT_PUMP)&&!(recovery_effect<0&&(c->kind==CT_PUMP||c->kind==CT_WELL)))continue;
         bool used = false;
         for (int k = 0; k < ntried; k++) if (tried[k] == c->key) used = true;
         if (used) continue;
@@ -145,6 +152,13 @@ static Input drive(Ped *p, Car *car)
     Input in = { 0 };
     bool servicing = supplies(p, car);
     if (car_kmh(car) < 2 && servicing) { in.held = BTN_JUMP; return in; }
+    int part=needed_part(car);
+    if(part>=0){
+        if(fabsf(car_speed(car))>1.8f){in.held=BTN_JUMP;return in;}
+        recovery_effect=part;recovery_car=p->car;recovery_retry=0;returning=false;walking_to=-1;stops_left=6;trail_n=0;ntried=0;
+        status=part==E_BATTERY?"DEMO  /  DEAD BATTERY - EXITING TO FIND A SPARE":"DEMO  /  VEHICLE DISABLED - EXITING TO FIND PARTS";
+        in.hit=BTN_ENTER;return in;
+    }
     if (car->fuel < 7 && car_kmh(car) < 1) road_until = 0;
     bool stop = game_s >= road_until && nearby_supplies(car->pos, car->fuel < 8 ? 68 : 34) >= 0;
     if (stop) {
@@ -204,6 +218,11 @@ Input demo_control(void)
     if (car) return drive(p, car);
     if (p->state == PS_ENTERING || p->state == PS_EXITING || p->state == PS_RAGDOLL) return in;
     if (search_ci >= 0) return in;
+    if (recovery_effect>=0&&recovery_car>=0&&cars[recovery_car].used){
+        Car *c=&cars[recovery_car];
+        if(distance(p->pos,c->pos)<5 && needed_part(c)>=0 && use_slot(needed_part(c))){wait_until=game_s+1;status="DEMO  /  REPAIRING DISABLED VEHICLE";return in;}
+        if(needed_part(c)<0){recovery_effect=-1;returning=true;}
+    }
     if (supplies(p, NULL)) return in;
 
     if (!returning) {
@@ -227,13 +246,13 @@ Input demo_control(void)
             if (d < walk_best - .6f) { walk_best = d; walk_deadline = game_s + 9; }
             status = "DEMO  /  SEARCHING FOR SUPPLIES";
             if (distance(p->pos, c->p) < 1.7f || walk_deadline < game_s) {
+                if(distance(p->pos,c->p)<1.7f){
+                    if(c->kind==CT_PUMP||c->kind==CT_WELL)survive_interact();
+                    else {int action=survive_demo_collect(ci,recovery_effect);if(action){status=action==2?"DEMO  /  PICKING UP AN ITEM":"DEMO  /  OPENING OR AIMING AT AN ITEM";wait_until=game_s+(action==2?.8f:.22f);walk_deadline=game_s+9; if(action==2&&recovery_effect>=0){returning=true;walking_to=-1;}return in;}}
+                }
                 if (ntried == 24) ntried = 0;
                 tried[ntried++] = c->key;
                 stops_left--;
-                if (distance(p->pos, c->p) < 1.7f) {
-                    if (c->kind == CT_PUMP || c->kind == CT_WELL) survive_interact();
-                    else survive_search(ci);
-                }
                 walking_to = -1;
                 return in;
             }
@@ -242,9 +261,23 @@ Input demo_control(void)
         returning = true;
     }
     int home = sv.home_car;
+    if(home>=0&&cars[home].used&&needed_part(&cars[home])>=0){
+        bool have=false;int effect=needed_part(&cars[home]);for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&items[pack[j].item].effect==effect)have=true;
+        if(!have){
+            int replacement=-1;float best=45;for(int i=0;i<MAX_CARS;i++){Car *c=&cars[i];if(!c->used||i==home||c->driver>=0||c->ai==AI_WRECK||c->ai==AI_COP||needed_part(c)>=0)continue;float d=distance(p->pos,c->pos);if(d<best){best=d;replacement=i;}}
+            if(replacement>=0){status="DEMO  /  FINDING A ROADWORTHY CAR";if(best<2.8f){if(car_claim(replacement)){recovery_effect=-1;recovery_car=-1;returning=true;}}else return walk_to(p,cars[replacement].pos);return in;}
+            if(game_s>=recovery_retry){recovery_retry=game_s+12;ntried=0;stops_left=6;returning=false;}
+            status="DEMO  /  NO WORKING CAR - CONTINUING ON FOOT";return walk_to(p,road_at(road_s(p->pos)+22,NULL));
+        }
+    }
+    home=sv.home_car;
     if (home >= 0 && cars[home].used) {
         Car *c = &cars[home];
         status = "DEMO  /  RETURNING TO THE CAR";
+        if(needed_part(c)<0&&recovery_effect<0&&game_s>=road_until-36){
+            int full=0,store=-1;for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n){full++;int e=items[pack[j].item].effect;if(e!=E_DRINK&&e!=E_EAT&&e!=E_BATTERY&&e!=E_FUEL&&e!=E_ENGINE&&e!=E_WEAPON)store=j;}
+            if(full==PACK_SLOTS&&store>=0){Vector3 rear=Vector3Transform((Vector3){0,0,-car_models[c->model].size.z*.5f-.85f},car_matrix(c));if(distance(p->pos,rear)>1.4f){status="DEMO  /  CARRYING LOOT TO THE HATCH";return walk_to(p,rear);}if(survive_demo_store(home,store)){status="DEMO  /  PLACING ITEM IN THE CAR";wait_until=game_s+.8f;return in;}}
+        }
         if (distance(p->pos, c->pos) < 3.0f) in.hit = BTN_ENTER;
         else if (trail_n > 0) {
             while (trail_n > 1 && distance(p->pos, trail[trail_n - 1]) < 1.5f) trail_n--;
@@ -254,7 +287,7 @@ Input demo_control(void)
         return in;
     }
     int replacement = car_near(p->pos, 20);
-    if (replacement >= 0 && cars[replacement].driver < 0 && car_claim(replacement)) return in;
+    if (replacement >= 0 && cars[replacement].driver < 0 && needed_part(&cars[replacement])<0 && cars[replacement].ai!=AI_COP && car_claim(replacement)) return in;
     status = "DEMO  /  TRAVELING ON FOOT";
     return walk_to(p, road_at(road_s(p->pos) + 22, NULL));
 }
