@@ -1172,6 +1172,12 @@ static void settings_screen(void)
     if (button(rect(x + w - 130 * S, y, 60 * S, 40 * S), "+", true)) tilt_sens = fminf(2.5f, tilt_sens + 0.1f);
     y += 54 * S;
     if (button(rect(x, y, w, 44 * S), tilt_available() ? "CALIBRATE TILT (HOLD THE PHONE HOW YOU LIKE IT)" : "NO TILT SENSOR ON THIS DEVICE", tilt_available())) { tilt_calibrate(); hud_msg("Tilt calibrated", 2); }
+    y+=56*S;
+    snprintf(b,sizeof b,"%.0f%%",music_volume*100);
+    text("MUSIC",x,y+10*S,15*S,INK,0);
+    if(button(rect(x+w-270*S,y,60*S,40*S),"-",true)){music_volume=fmaxf(0,music_volume-.1f);settings_save();}
+    text(b,x+w-170*S,y+11*S,15*S,INK,1);
+    if(button(rect(x+w-130*S,y,60*S,40*S),"+",true)){music_volume=fminf(1,music_volume+.1f);settings_save();}
     float x2 = f.x + f.width * 0.55f, y2 = f.y + 80 * S;
     snprintf(b, sizeof b, "%.0f%%", audio_volume * 100);
     text("VOLUME", x2, y2 + 10 * S, 15 * S, INK, 0);

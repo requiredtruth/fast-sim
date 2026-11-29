@@ -62,3 +62,6 @@ Never remove existing features without express permission. Keep the compressed p
 
 ## v2.6.12 implementation update
 Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serialized configurations, not proof of spawnability; variants and base records counted separately). Existing equivalents plus 111 additional item definitions and two new cultivable crops. All new objects can be collected and placed using existing systems; only spray paint and existing-effect items have full gameplay behavior in this pass. New roof ladder/access and vehicle-local roof placement. Still outstanding: complete exact item-by-item functional parity, electrical appliances, towing, treasure locks, camera, all body-panel sockets and fully traversable living compartments.
+
+## v2.6.13 implementation update
+- Whole-stack placement, supported world stacking, wall-mountable decorations/cabinets and independent audible music controls. See [ITEM-CATALOG.md](ITEM-CATALOG.md) for full built-in item inventory and reference-record mapping; exact appliance/component functionality remains work in progress.

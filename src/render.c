@@ -284,7 +284,11 @@ static const char *FS_WORLD = GLSL(
 
         if (ly == L_GRASS || ly == L_SAND || ly == L_ASPHALT || ly == L_SIDEWALK || ly == L_QUAY || ly == L_SNOW) {
             float mv = vnoise(vPos.xz * 0.045) * 0.6 + vnoise(vPos.xz * 0.17 + 7.0) * 0.4;
-            alb *= mix(0.8, 1.18, mv);
+            alb *= mix(0.76, 1.22, mv);
+            float detailFade=1.0-smoothstep(12.0,65.0,dist);
+            float grain=vnoise(vPos.xz*15.0)*0.6+vnoise(vPos.xz*4.0+12.0)*0.4;
+            alb*=mix(1.0,mix(0.78,1.22,grain),detailFade*0.58);
+            if(ly==L_ASPHALT){float patch=vnoise(vPos.xz*.35);float wear=smoothstep(.64,.88,patch);alb=mix(alb,alb*vec3(.72,.75,.79),wear*.33);}
             if (ly == L_GRASS) alb = mix(alb, alb * vec3(1.3, 1.0, 0.55), smoothstep(0.55, 0.8, vnoise(vPos.xz * 0.02 + 3.0)));
         }
         bool leaf = ly == L_PALM || ly == L_LEAF;
@@ -488,12 +492,17 @@ static const char *FS_PROP = GLSL(
         float ndl = max(dot(N, uLDir), 0.0);
         float sh = ndl > 0.0 ? shadow_at(vPos, N, ndl) : 1.0;
         vec3 amb = mix(uGnd, uSky, N.y * 0.5 + 0.5);
-        vec3 col = alb * (uLCol * ndl * sh + amb + dyn_lights(vPos, N));
+        float cavity=mix(.76,1.0,smoothstep(-.4,.8,N.y));
+        float micro=vnoise(vPos.xz*18.0+vPos.y*vec2(11.0,7.0));
+        float nearDetail=1.0-smoothstep(5.0,24.0,length(uCam-vPos));
+        alb*=mix(1.0,mix(.86,1.14,micro),nearDetail*.42);
+        vec3 col = alb * (uLCol * ndl * sh + amb*cavity + dyn_lights(vPos, N));
         float finish = clamp(vCol.a * 1.38, 0.0, 1.0);
         vec3 H = normalize(V + uLDir);
         float highlight = pow(max(dot(N, H), 0.0), mix(24.0, 90.0, finish));
         float grazing = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-        col += finish * (uLCol * highlight * ndl * sh * 0.55 + uSky * grazing * 0.22);
+        col += finish * (uLCol * highlight * ndl * sh * 0.75 + uSky * grazing * 0.30);
+        col += uSky * grazing * .035;
         oCol = vec4(apply_fog(col, vPos), 1.0);
     });
 

@@ -1,3 +1,13 @@
+# Long Road v2.6.13 — Stack placement, wall mounting and audible music
+
+- Normal placement transfers the entire held stack (including cash) to one physical cargo slot or placed world object. Quantity is conserved; construction pieces still build one piece at a time. Visible bounded stack layers, stack-aware collision envelopes and previews, supported world/cargo stacking, and top-first removal.
+- Mountable decorations, shelves and cabinets align to walls; manual RV side-wall mounting uses vehicle-local cargo coordinates. Not all objects are wall-mountable. Existing roof/floor placement and save format preserved.
+- Fresh random seeds for new trips and demos using system entropy when available, time/counter fallback and persisted last-seed guard. Explicit CLI seeds and saved trips retain reproducibility.
+- Independent MUSIC volume (default 75%), substantially louder original ambient soundtrack with melodic plucks, separate from environmental ambience.
+- Two shader upgrades: close-range terrain/road material grain and weathered variation; richer prop lighting, contact-like shading and material highlights. No external texture or audio assets.
+- Added nine missing item variants; ITEM-CATALOG.md contains 332 built-in IDs and 151 reference mappings. Duplicate records and internal templates are documented; functional parity is not complete.
+- Mandatory physical 30-unit cash stack placement regression; previous tests retained. Wall placement and Android music audibility require device gameplay verification.
+
 # Long Road v2.6.12 — Passing traffic, rooftop access and expanded content
 
 - Normal traffic attempts a persistent, clearance-checked pass around stopped vehicles, checking other cars, pedestrians, road boundaries and scenery. Waiting drivers issue at most a brief warning horn until moving again; horn gain reduced.

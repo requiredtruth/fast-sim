@@ -29,6 +29,19 @@ const char *const world_names[WORLD_COUNT] = { "LONG ROAD", "METRO GRID", "PINE 
 const char *const world_ids[WORLD_COUNT] = { "road", "city", "forest", "snow", "mesa" };
 bool want_new_game, want_continue, want_quit;
 float audio_volume = 1;
+float music_volume = .75f;
+static uint32_t fresh_seed(void){
+    static uint32_t serial;uint32_t entropy=0;
+#if !defined(PLATFORM_WEB) && !defined(_WIN32)
+    FILE *fp=fopen("/dev/urandom","rb");if(fp){if(fread(&entropy,sizeof entropy,1,fp)!=1)entropy=0;fclose(fp);}
+#endif
+    uint32_t x=entropy^(uint32_t)time(NULL)^(uint32_t)(GetTime()*1000003)^((++serial)*0x9e3779b9u);
+    x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;
+    char *last=plat_get("last_world_seed");uint32_t prev=last?(uint32_t)strtoul(last,NULL,10):0;free(last);
+    if(!x||x==prev||x==world_seed)x=(prev^0xa5a5a5a5u)+serial;
+    if(!x||x==prev||x==world_seed)x=prev+1u;if(!x)x=1;
+    char buf[32];snprintf(buf,sizeof buf,"%u",x);plat_put("last_world_seed",buf);return x;
+}
 
 static uint32_t rng = 0x9e3779b9;
 
@@ -51,8 +64,8 @@ void render_set_quality(int q);
 void settings_save(void)
 {
     char b[256];
-    snprintf(b, sizeof b, "quality=%d\ntilt_steer=%d\ntilt_walk=%d\ntilt_invert=%d\ntilt_sens=%.2f\nvolume=%.2f\ndifficulty=%d\nambience=%d\nvehicle_audio=%d\nfemale_avatar=%d\n",
-             quality, tilt_steer, tilt_walk, tilt_invert, tilt_sens, audio_volume, difficulty, ambience_enabled, vehicle_audio_enabled, female_avatar);
+    snprintf(b, sizeof b, "quality=%d\ntilt_steer=%d\ntilt_walk=%d\ntilt_invert=%d\ntilt_sens=%.2f\nvolume=%.2f\ndifficulty=%d\nambience=%d\nvehicle_audio=%d\nfemale_avatar=%d\nmusic=%.2f\n",
+             quality, tilt_steer, tilt_walk, tilt_invert, tilt_sens, audio_volume, difficulty, ambience_enabled, vehicle_audio_enabled, female_avatar,music_volume);
     plat_put("settings", b);
 }
 
@@ -73,6 +86,7 @@ static void settings_load(void)
     if ((p = strstr(t, "\nambience=")) && sscanf(p, "\nambience=%d", &q) == 1) ambience_enabled = q != 0;
     if ((p = strstr(t, "\nvehicle_audio=")) && sscanf(p, "\nvehicle_audio=%d", &q) == 1) vehicle_audio_enabled = q != 0;
     if ((p = strstr(t, "\nfemale_avatar=")) && sscanf(p, "\nfemale_avatar=%d", &q) == 1) female_avatar = q != 0;
+    if((p=strstr(t,"\nmusic="))&&sscanf(p,"\nmusic=%f",&v)==1)music_volume=Clamp(v,0,1);
     free(t);
 }
 
@@ -311,7 +325,7 @@ static void frame(void)
         want_demo = false;
         demo_active = true;
         world_kind = next_world;
-        new_game((uint32_t)time(NULL) ^ (uint32_t)(GetTime() * 1000003));
+        new_game(fresh_seed());
         demo_reset();
         start_play();
         hud_big("Autoplay demo", 3);
@@ -320,7 +334,7 @@ static void frame(void)
         want_new_game = false;
         demo_active = false;
         world_kind = next_world;
-        new_game((uint32_t)time(NULL) ^ (uint32_t)(GetTime() * 1000003));
+        new_game(fresh_seed());
         start_play();
         if (!game_save()) hud_msg("Could not save this trip", 3);
         hud_big(world_names[world_kind], 3);
@@ -451,7 +465,7 @@ int main(int argc, char **argv)
     audio_init();
     // new_game loads built-in data and mods; do not scan them twice on startup.
     STARTUP("world generation");
-    new_game(seed ? seed : (uint32_t)time(NULL));
+    new_game(seed ? seed : fresh_seed());
     mode = MODE_TITLE;
     STARTUP("title ready");
 
@@ -503,7 +517,8 @@ int main(int argc, char **argv)
             world_stream_all();demo_active=true;camera_update(&(Input){0},DT);
         }
         bool loop_test=play&&!strcmp(script,"loading");
-        bool placement_test=play&&(!strcmp(script,"placement")||loop_test);
+        bool stack_test=play&&!strcmp(script,"stack");
+        bool placement_test=play&&(!strcmp(script,"placement")||loop_test||stack_test);
         int placement_test_frames=0,placement_look_ticks=0;
         if(placement_test){
             if(sv.home_car<0)return 2;
@@ -516,6 +531,7 @@ int main(int argc, char **argv)
             p->pos.y=ground_y(p->pos.x,p->pos.z);p->vel=(Vector3){0};
             extern float cam_yaw,cam_pitch;cam_yaw=atan2f(d.x,d.z)+1.0f;cam_pitch=-.1f;
             world_stream_all();demo_active=true;survive_demo_placement_fixture();
+            if(stack_test){pack[0]=(Slot){item_find("cash"),30};}
             camera_update(&(Input){0},DT);
             if(loop_test){c->trunk_open=false;c->trunk_angle=0;demo_reset();}
         }
@@ -603,8 +619,9 @@ int main(int argc, char **argv)
         }
         if(placement_test){
             int count=0;for(int j=0;j<CARGO_SLOTS;j++)count+=cargo[j].n;
-            if(survive_demo_placement_commits()!=1||placement_test_frames<8||placement_look_ticks<10||pack[0].n!=0||count!=1||(loop_test&&survive_demo_pickups()!=1)){fprintf(stderr,"Placement regression failed: commits=%d previews=%d look=%d held=%d cargo=%d\n",survive_demo_placement_commits(),placement_test_frames,placement_look_ticks,pack[0].n,count);return 2;}
+            if(survive_demo_placement_commits()!=1||placement_test_frames<8||placement_look_ticks<10||pack[0].n!=0||count!=(stack_test?30:1)||(loop_test&&survive_demo_pickups()!=1)){fprintf(stderr,"Placement regression failed: commits=%d previews=%d look=%d held=%d cargo=%d\n",survive_demo_placement_commits(),placement_test_frames,placement_look_ticks,pack[0].n,count);return 2;}
             fprintf(stderr,"Placement regression PASS: %d preview frames and %d look ticks before one USE confirmation; physical pickups=%d\n",placement_test_frames,placement_look_ticks,survive_demo_pickups());
+            if(stack_test)fprintf(stderr,"Stack regression PASS: 30 cash in one placement\\n");
             CloseWindow();return 0;
         }
         if(play && !strcmp(script,"inspect")) {

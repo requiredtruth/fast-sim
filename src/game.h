@@ -550,7 +550,7 @@ void sfx(int id, Vector3 p, float vol, float pitch);
 void voice(int id, Vector3 p, float vol, int ped);
 void audio_tick(float dt);
 void audio_render(float *out, int frames);
-extern float audio_volume;
+extern float audio_volume, music_volume;
 
 // ---- hud and menus (hud.c)
 

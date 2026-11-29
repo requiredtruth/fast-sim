@@ -57,7 +57,7 @@ Mesh catalog_item_mesh(int item)
     static const char *const tools[]={"garden_hoe","watering_can","compost","hand_trowel"};
     for(int i=0;i<4;i++)if(!strcmp(id,tools[i]))return garden_tool_mesh[i];
     for(int i=0;i<14;i++)if(!strcmp(id,furniture_ids[i]))return furniture_mesh[i];
-    if(!strncmp(id,"rv_sofa_",8))return furniture_mesh[2];if(!strncmp(id,"rv_table_",9))return furniture_mesh[1];if(!strncmp(id,"rv_chair_",9))return furniture_mesh[0];if(!strncmp(id,"rv_counter_",11))return furniture_mesh[7];if(!strncmp(id,"rv_stove_",9))return furniture_mesh[6];if(!strcmp(id,"rv_wall_cabinet"))return furniture_mesh[4];
+    if(!strncmp(id,"rv_sofa_",8))return furniture_mesh[2];if(!strncmp(id,"rv_table_",9))return furniture_mesh[1];if(!strncmp(id,"rv_chair_",9))return furniture_mesh[0];if(!strncmp(id,"rv_counter_",11))return furniture_mesh[7];if(!strncmp(id,"rv_stove_",9))return furniture_mesh[6];if(!strncmp(id,"rv_wall_cabinet",15))return furniture_mesh[4];
     const char *const special[]={"mug","frying_pan","coffee_pot","solar_panel","bucket","picture_frame","fake_plant_","roof_rack","rv_ladder","music_player","instant_camera","wooden_crate"};
     for(int i=0;i<12;i++)if(i==6?!strncmp(id,special[i],11):!strcmp(id,special[i]))return nomad_mesh[i];
     if(!strcmp(id,"bike_rack"))return nomad_mesh[7];if(!strcmp(id,"common_chest")||!strcmp(id,"rare_chest"))return nomad_mesh[11];if(!strcmp(id,"portable_stove"))return furniture_mesh[6];if(!strcmp(id,"vehicle_seat")||!strcmp(id,"vehicle_seat_2"))return furniture_mesh[0];
