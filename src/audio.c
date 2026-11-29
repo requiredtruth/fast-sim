@@ -2,6 +2,7 @@
 // software mixer: one-shot voices with 3d position, plus synthesized engines, sirens, tyres, horns, fire
 // and a city bed. everything is rendered in 64 frame blocks at 44100 Hz stereo float.
 #include <math.h>
+#include <time.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -551,24 +552,37 @@ static float dc[2];
 // Original low-key road ambience: evolving four-chord pad and sparse plucked
 // tones, generated at runtime. No downloaded music or recorded asset cost.
 static void road_music(float *dry){
-    static double t;static float ph[4],lead_phase;static float gain;
-    static const int chords[4][4][4]={{{45,52,57,60},{41,48,53,57},{48,55,60,64},{43,50,55,62}},{{48,55,60,64},{45,52,57,60},{41,48,53,57},{43,50,55,62}},{{50,57,62,65},{46,53,58,62},{53,60,65,69},{48,55,60,64}},{{43,50,55,59},{47,54,59,62},{48,55,60,64},{50,57,62,66}}};
-    static const int melodies[4][16]={{69,72,76,72,65,69,72,69,67,72,76,74,67,71,74,71},{72,76,79,76,69,72,76,72,65,69,72,77,67,71,74,79},{74,77,81,77,70,74,77,74,72,77,81,84,72,76,79,76},{67,71,74,79,71,74,78,74,72,76,79,76,74,78,81,78}};
-    static const float periods[4]={48,40,56,36};
-    float pos=fmod(t,180.0);int song=pos<48?0:pos<88?1:pos<144?2:3;float local=pos-(song==0?0:song==1?48:song==2?88:144);float chord_len=periods[song]/4,note_len=chord_len/4;
-    float target=.18f*music_volume;gain+=(target-gain)*.025f;
+    static double t;static float ph[4],lead_phase,bass_phase,gain;
+    static uint32_t rng;static int song=-1,transpose,previous=-1;
+    static const int chords[8][4][4]={
+        {{45,52,57,60},{41,48,53,57},{48,55,60,64},{43,50,55,62}},
+        {{48,55,60,64},{45,52,57,60},{41,48,53,57},{43,50,55,62}},
+        {{50,57,62,65},{46,53,58,62},{53,60,65,69},{48,55,60,64}},
+        {{43,50,55,59},{47,54,59,62},{48,55,60,64},{50,57,62,66}},
+        {{40,47,52,55},{43,50,55,59},{45,52,57,60},{47,54,59,62}},
+        {{48,55,60,64},{50,57,62,65},{45,52,57,60},{41,48,53,57}},
+        {{45,52,57,60},{48,55,60,64},{43,50,55,59},{40,47,52,55}},
+        {{46,53,58,62},{48,55,60,63},{53,60,65,69},{50,57,62,65}}};
+    static const float beat[8]={.72f,.52f,.86f,.43f,.62f,.56f,.68f,.95f};
+    static const int motifs[8][8]={{0,2,3,1,2,3,2,1},{0,1,2,3,2,1,3,2},{0,3,2,1,0,2,3,2},{0,2,1,3,2,3,1,2},{3,2,1,0,1,2,0,3},{0,2,2,3,1,3,2,0},{0,1,3,2,0,2,1,3},{3,1,2,0,2,1,3,0}};
+    if(!rng)rng=(uint32_t)time(NULL)^0x9e3779b9u;if(!rng)rng=1;
+    if(song<0||t>=beat[song]*64){previous=song;rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;song=(int)(rng%8);if(song==previous)song=(song+1+(rng%7))%8;transpose=(int)((rng>>8)%5)-2;t=0;}
+    float target=.34f*music_volume;gain+=(target-gain)*.025f;
     if(gain<.00005f)return;
-    int chord=(int)(local/chord_len)%4;float chord_t=fmod(local,chord_len);
-    float env=.35f+.65f*fminf(1,fminf(chord_t/1.2f,(chord_len-chord_t)/1.2f));
-    int note=(int)(local/note_len)%16;float lead_inc=440*powf(2,(melodies[song][note]-69)/12.0f)/RATE;
-    float inc[4];for(int k=0;k<4;k++)inc[k]=440*powf(2,(chords[song][chord][k]-69)/12.0f)/RATE;
+    float b=beat[song],length=b*64,fade=fminf(1,fminf((float)t/.8f,(length-(float)t)/.8f));
+    int chord=(int)(t/(b*8))%4,note=(int)(t/b)%8;
+    int pitch=chords[song][chord][motifs[song][note]]+12+transpose;
+    float lead_inc=440*powf(2,(pitch-69)/12.0f)/RATE,bass_inc=440*powf(2,(chords[song][chord][0]-12+transpose-69)/12.0f)/RATE;
+    float inc[4];for(int k=0;k<4;k++)inc[k]=440*powf(2,(chords[song][chord][k]+transpose-69)/12.0f)/RATE;
     for(int i=0;i<BLK;i++){
-        float a=0,b=0;
-        for(int k=0;k<4;k++){ph[k]+=inc[k];if(ph[k]>=1)ph[k]-=1;float q=sinf(TAU*ph[k])+.16f*sinf(TAU*ph[k]*2);a+=q*(k&1?.65f:1);b+=q*(k&1?1:.65f);}
+        float a=0,c=0;
+        for(int k=0;k<4;k++){ph[k]+=inc[k];if(ph[k]>=1)ph[k]-=1;float q=sinf(TAU*ph[k])+.12f*sinf(TAU*ph[k]*2);a+=q*(k&1?.65f:1);c+=q*(k&1?1:.65f);}
         lead_phase+=lead_inc;if(lead_phase>=1)lead_phase-=1;
-        float lt=fmod(local+(double)i/RATE,note_len),le=fminf(1,lt*15)*expf(-lt*(song==3?2.5f:1.35f));float pluck=(sinf(TAU*lead_phase)+.22f*sinf(TAU*lead_phase*2))*le*.44f;
-        dry[2*i]+=(a*.25f*env+pluck)*gain;dry[2*i+1]+=(b*.25f*env+pluck*.85f)*gain;
-        t+=1.0/RATE;
+        bass_phase+=bass_inc;if(bass_phase>=1)bass_phase-=1;
+        float lt=fmod(t,b),le=fminf(1,lt*35)*expf(-lt*(song%2?7:3)),be=fminf(1,lt*20)*expf(-lt*3);
+        float lead=(sinf(TAU*lead_phase)+(song%3==0?.36f:.12f)*sinf(TAU*lead_phase*2))*le*.52f;
+        float bass=sinf(TAU*bass_phase)*be*.25f;
+        dry[2*i]+=(a*.15f+lead+bass)*gain*fade;dry[2*i+1]+=(c*.15f+lead*.88f+bass)*gain*fade;t+=1.0/RATE;
     }
 }
 static void make_block(float *dry)

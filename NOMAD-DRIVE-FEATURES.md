@@ -80,3 +80,6 @@ Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serializ
 
 ## v2.6.20
 - Eight detailed procedural decoration mesh families, 10 additional original collectible variants, and correct planter/lamp variant meshes. Small decor uses non-furniture cargo grouping. Failed maneuvers are remembered at the starting pose; timed-out organization resumes the interrupted search. Full appliance functions and exact reference item parity remain pending.
+
+## v2.6.21
+- Four-way wall-facing furniture placement and stronger item grouping, physical food/drink shelf storage in an open-front RV refrigerator, eight shuffled original arrangements, rounded hand meshes and vehicle grille/bumpers. Added 6 reference-inspired definitions. No refrigeration, animated refrigerator door, or claim of complete 151-record functional parity yet.

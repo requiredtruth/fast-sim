@@ -958,6 +958,16 @@ bool survive_rv_walk_clear(int ci,Vector3 local){
         if(hypotf(local.x-x,local.z-z)<.20f)return false;
     }return true;
 }
+static bool food_cargo(int it){return items[it].kind==IK_FOOD||items[it].kind==IK_DRINK;}
+static bool fridge_cargo(int it){return !strcmp(items[it].id,"rv_fridge");}
+// The fridge has real open-front shelves; their contents remain ordinary
+// vehicle-local cargo slots, so placement, retrieval and saving conserve items.
+static bool fridge_contains(BoundingBox a,BoundingBox b){
+    if(b.min.x<a.min.x+.045f||b.max.x>a.max.x-.045f||b.min.z<a.min.z+.045f||b.max.z>a.max.z-.045f)return false;
+    const float levels[]={.08f,.39f,.70f};
+    for(int k=0;k<3;k++)if(fabsf(b.min.y-a.min.y-levels[k])<.026f&&b.max.y<a.min.y+levels[k]+.28f)return true;
+    return false;
+}
 static bool cargo_fits(int ci,int it,Vector3 q,float yaw){
     const CarModel *m=&car_models[cars[ci].model];Vector3 p=m->trunk_center;
     bool roof=ped_roof_car()==ci;float width=m->trunk_width,depth=m->trunk_depth;
@@ -974,6 +984,7 @@ static bool cargo_fits(int ci,int it,Vector3 q,float yaw){
         BoundingBox a=cargo_box(ci,j);
         // Only stable, fully supported stacks of box-like containers; no balancing on bottles.
         int icon=items[inv[j].item].icon;
+        if(!roof&&food_cargo(it)&&local_cargo_placed[ci][j]&&fridge_cargo(inv[j].item)&&fridge_contains(a,b)){supported=true;continue;}
         if(local_cargo_placed[ci][j]&&stack_surface(inv[j].item)&&
            fabsf(b.min.y-a.max.y)<.025f&&b.min.x>=a.min.x-.008f&&b.max.x<=a.max.x+.008f&&b.min.z>=a.min.z-.008f&&b.max.z<=a.max.z+.008f)supported=true;
         if(CheckCollisionBoxes(a,b))return false;
@@ -984,6 +995,7 @@ static bool cargo_supports_another(int ci,int j){
     BoundingBox a=cargo_box(ci,j);Slot *inv=car_items(ci);
     for(int k=0;k<CARGO_SLOTS;k++)if(k!=j&&inv[k].n&&local_cargo_placed[ci][k]){
         BoundingBox b=cargo_box(ci,k);
+        if(fridge_cargo(inv[j].item)&&food_cargo(inv[k].item)&&fridge_contains(a,b))return true;
         if(fabsf(b.min.y-a.max.y)<.025f&&b.min.x<a.max.x&&b.max.x>a.min.x&&b.min.z<a.max.z&&b.max.z>a.min.z)return true;
     }return false;
 }
@@ -1007,7 +1019,13 @@ static int aimed_cargo_empty(int *ci){
             if(t>.15f&&t<k&&fabsf(q.z-p.z)<depth*.5f&&q.y>p.y+.22f&&q.y<m->size.y-.22f){mount=true;k=t;yaw=-sign*PI*.5f;}
         }
         for(int j=0;j<CARGO_SLOTS;j++)if(d.y<-.01f&&inv[j].n&&local_cargo_placed[i][j]){
-            BoundingBox a=cargo_box(i,j);float t=(a.max.y-o.y)/d.y;Vector3 hit=Vector3Add(o,Vector3Scale(d,t));
+            BoundingBox a=cargo_box(i,j);
+            if(food_cargo(it)&&fridge_cargo(inv[j].item)){
+                const float levels[]={.08f,.39f,.70f};
+                for(int h=0;h<3;h++){float t=(a.min.y+levels[h]-o.y)/d.y;Vector3 hit=Vector3Add(o,Vector3Scale(d,t));if(t>.15f&&t<k&&hit.x>a.min.x+.045f&&hit.x<a.max.x-.045f&&hit.z>a.min.z+.045f&&hit.z<a.max.z-.045f){k=t;mount=false;yaw=place_yaw;}}
+                continue;
+            }
+            float t=(a.max.y-o.y)/d.y;Vector3 hit=Vector3Add(o,Vector3Scale(d,t));
             if(t>.15f&&t<k&&hit.x>=a.min.x&&hit.x<=a.max.x&&hit.z>=a.min.z&&hit.z<=a.max.z){k=t;mount=false;yaw=place_yaw;}
         }
         if(k<.15f||k>=nearest)continue;
@@ -1231,6 +1249,15 @@ static bool cargo_ray_box(Vector3 o,Vector3 d,float end,BoundingBox b){
         float x=(lo-v)/dd,y=(hi-v)/dd;if(x>y){float z=x;x=y;y=z;}t0=fmaxf(t0,x);t1=fminf(t1,y);if(t0>t1)return false;
     }return t1>0;
 }
+static bool wall_facing_furniture(int it){const char *s=items[it].id;return !strncmp(s,"rv_chair",8)||!strncmp(s,"rv_sofa",7)||!strncmp(s,"rv_fridge",9)||!strncmp(s,"rv_cabinet",10)||!strncmp(s,"rv_counter",10)||!strncmp(s,"rv_stove",8)||!strncmp(s,"rv_shelf",8);}
+static float furniture_alignment(int ci,int it,Vector3 q,float yaw){
+    if(cars[ci].model!=CAR_RV||!wall_facing_furniture(it))return 0;
+    const CarModel *m=&car_models[cars[ci].model];
+    // These procedural meshes face local +Z. Prefer the front toward the
+    // central aisle, with the negative-Z back toward the closest side wall.
+    float side=q.x-m->trunk_center.x,front= -copysignf(1,side)*sinf(yaw);
+    return front;
+}
 static float demo_candidate_score(int ci,int it,Vector3 q,float yaw,int support){
     const CarModel *m=&car_models[cars[ci].model];Vector3 p=m->trunk_center;
     Vector3 origin=q;origin.y+=.006f-placement_bounds(it,1,yaw).min.y;
@@ -1256,8 +1283,9 @@ static float demo_candidate_score(int ci,int it,Vector3 q,float yaw,int support)
     float x=q.x-p.x,z=(q.z-p.z)/fmaxf(.1f,m->trunk_depth),edge=fabsf(x)/fmaxf(.1f,m->trunk_width*.5f);
     float zone=group==0?-x*5:group==1?x*5:group==3?edge*9:edge*3;
     if(cars[ci].model==CAR_RV)zone+=z*(group==3?19:12);
-    float score=zone-len*.8f+(same<9?4/(.35f+same):0)+(identical<9?3/(.35f+identical):0)+fminf(other,1)*.5f;
-    if(support>=0){score+=3.0f;const char *id=items[inv[support].item].id;if(!strcmp(id,"rv_shelf")||!strncmp(id,"rv_table",8)||!strcmp(id,"rv_counter"))score+=3.0f;}
+    float score=zone-len*.8f+(same<9?6/(.35f+same):0)+(identical<9?7/(.35f+identical):0)+fminf(other,1)*.5f;
+    score+=18*furniture_alignment(ci,it,q,yaw);
+    if(support>=0){score+=3.0f;if(food_cargo(it)&&fridge_cargo(inv[support].item))score+=80;const char *id=items[inv[support].item].id;if(!strcmp(id,"rv_shelf")||!strncmp(id,"rv_table",8)||!strcmp(id,"rv_counter"))score+=3.0f;}
     if(cars[ci].model!=CAR_RV&&group!=3)score-=z*1.2f;
     return score;
 }
@@ -1292,6 +1320,13 @@ bool survive_demo_store(int ci,int slot,Input *in){
         bool found=false;float best=-1e8f;int it=pack[slot].item;
         // Small objects can use solid, compatible upper surfaces; furniture
         // goes on the floor. Rank every candidate rather than accepting the first.
+        if(food_cargo(it))for(int j=0;j<CARGO_SLOTS;j++)if(dst[j].n&&local_cargo_placed[ci][j]&&fridge_cargo(dst[j].item)){
+            BoundingBox a=cargo_box(ci,j);const float levels[]={.08f,.39f,.70f};
+            for(int h=0;h<3;h++)for(int x=0;x<3;x++)for(int z=0;z<3;z++){
+                Vector3 q={a.min.x+(a.max.x-a.min.x)*(.25f+x*.25f),a.min.y+levels[h],a.min.z+(a.max.z-a.min.z)*(.25f+z*.25f)};
+                for(int rot=0;rot<2;rot++){float yaw=rot*PI*.5f,score=demo_candidate_score(ci,it,q,yaw,j);if(score>best){best=score;found=true;demo_place_aim=q;demo_place_yaw=yaw;}}
+            }
+        }
         if(cargo_group(it)!=3)for(int j=0;j<CARGO_SLOTS;j++)if(dst[j].n&&local_cargo_placed[ci][j]&&stack_surface(dst[j].item)){
             BoundingBox a=cargo_box(ci,j);Vector3 q={(a.min.x+a.max.x)*.5f,a.max.y,(a.min.z+a.max.z)*.5f};
             for(int rot=0;rot<2;rot++){
@@ -1300,7 +1335,7 @@ bool survive_demo_store(int ci,int slot,Input *in){
             }
         }
         int nx=cars[ci].model==CAR_RV?13:9,nz=cars[ci].model==CAR_RV?17:9;
-        for(int a=0;a<2;a++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++){
+        for(int a=0;a<4;a++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++){
             float yaw=a*PI*.5f;Vector3 q={p.x+((x+.5f)/nx-.5f)*m->trunk_width,p.y,p.z+((z+.5f)/nz-.5f)*m->trunk_depth};
             float score=demo_candidate_score(ci,it,q,yaw,-1);
             if(score>best){best=score;found=true;demo_place_aim=q;demo_place_yaw=yaw;}
@@ -1339,7 +1374,8 @@ static bool cargo_out_of_zone(int ci,int j){
     if(p.y>car_models[cars[ci].model].size.y)return false;
     if(cars[ci].model==CAR_RV&&cargo_group(s.item)==3){const CarModel *m=&car_models[cars[ci].model];if(p.z<m->trunk_center.z-m->trunk_depth*.18f)return true;}
     if(cars[ci].model==CAR_RV){BoundingBox b=cargo_box(ci,j);const CarModel *m=&car_models[cars[ci].model];if(b.min.x<.28f&&b.max.x>-.28f&&b.min.z<m->trunk_center.z+m->trunk_depth*.5f-.48f)return true;}
-    if(k==IK_FOOD||k==IK_DRINK)return p.x>.22f;
+    if(wall_facing_furniture(s.item)&&furniture_alignment(ci,s.item,p,local_cargo_yaw[ci][j])<.75f)return true;
+    if(k==IK_FOOD||k==IK_DRINK){if(cars[ci].model==CAR_RV){Slot *inv=car_items(ci);BoundingBox b=cargo_box(ci,j);for(int n=0;n<CARGO_SLOTS;n++)if(inv[n].n&&local_cargo_placed[ci][n]&&fridge_cargo(inv[n].item)&&fridge_contains(cargo_box(ci,n),b))return false;}return p.x>.22f;}
     if(k==IK_PART||k==IK_FUEL||k==IK_TOOL)return p.x<-.22f;
     if(cargo_group(s.item)==3){const CarModel *m=&car_models[cars[ci].model];return fabsf(p.x)<m->trunk_width*.20f;}
     return false;

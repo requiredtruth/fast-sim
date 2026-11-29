@@ -558,11 +558,12 @@ static void build_car(int id, CarSpec s)
         }
     bool big = s.style >= 3 && s.style != 7;
     RGBA bump = s.style == 7 || s.style == 0 ? CHROME : DARK;
-    mb_box(&m, V3(-W + 0.02f, y0 + 0.02f, zf - 0.05f), V3(W - 0.02f, y0 + (big ? 0.3f : 0.22f), zf + 0.08f), bump);
-    mb_box(&m, V3(-W + 0.02f, y0 + 0.02f, zr - 0.08f), V3(W - 0.02f, y0 + (big ? 0.3f : 0.22f), zr + 0.05f), bump);
+    mb_bevel(&m, V3(-W + 0.02f, y0 + 0.02f, zf - 0.05f), V3(W - 0.02f, y0 + (big ? 0.3f : 0.22f), zf + 0.08f), .055f, bump);
+    mb_bevel(&m, V3(-W + 0.02f, y0 + 0.02f, zr - 0.08f), V3(W - 0.02f, y0 + (big ? 0.3f : 0.22f), zr + 0.05f), .055f, bump);
     float ly = (y0 + 0.22f + nose_y) * 0.5f;
     if (s.style == 5 || s.style == 8) ly = y0 + 0.5f;
     mb_box(&m, V3(-W * 0.55f, ly - 0.09f, zf - 0.02f), V3(W * 0.55f, ly + 0.09f, zf + 0.01f + 0.02f), rgba(0x1a1a1a, 0));
+    for(int j=0;j<7;j++){float y=ly-.07f+j*.022f;mb_bevel(&m,V3(-W*.53f,y,zf+.031f),V3(W*.53f,y+.009f,zf+.044f),.004f,CHROME);}
     for (int sd = -1; sd <= 1; sd += 2) {
         lamp(&m, sd * (W - 0.24f), ly, zf + 0.01f, 0.15f, 0.07f, 0.03f, HEAD);
         lamp(&m, sd * (W - 0.12f), ly - 0.12f, zf + 0.02f, 0.05f, 0.03f, 0.02f, AMBER);
@@ -774,7 +775,8 @@ static void arms_legs(MB *m, bool female)
         // hand: a flattened block with a thumb
         skin_to(hand, hand, 0);
         Vector3 h = bw[hand];
-        mb_ellipsoid(m, add(h, V3(0, -0.06f, 0.005f)), V3(0.024f, 0.06f, 0.042f), 8, 6, reg(R_SKIN));
+        mb_ellipsoid(m, add(h, V3(0, -0.043f, 0.005f)), V3(0.024f, 0.047f, 0.042f), 16, 10, reg(R_SKIN));
+        for(int j=0;j<4;j++){float z=-.026f+j*.019f,y=-.095f-(j==1?.014f:j==2?.009f:0);mb_cyl(m,add(h,V3(0,-.070f,z)),add(h,V3(.005f,y,z)),.009f,.007f,10,reg(R_SKIN),reg(R_SKIN),true);mb_ellipsoid(m,add(h,V3(.005f,y,z)),V3(.0075f,.012f,.0075f),10,6,reg(R_SKIN));}
         mb_ellipsoid(m, add(h, V3(-sx * 0.0f, -0.035f, 0.042f)), V3(0.014f, 0.032f, 0.014f), 6, 4, reg(R_SKIN));
         // short sleeve cuff
         limb(m, add(bw[fore], V3(0, 0.1f, 0)), add(bw[fore], V3(0, 0.08f, 0)), (Ring[]){ { 0, 0.05f * sh, 0.054f }, { 1, 0.05f * sh, 0.054f } }, 2, arm, fore, 0.0f, R_SHIRT);
@@ -1638,6 +1640,14 @@ static Mesh furniture_model(int id){
         for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)mb_cyl(&m,V3(x*w*.78f,0,z*d*.76f),V3(x*w*.78f,.07f,z*d*.76f),.035f,.045f,12,dark,dark,true);
         mb_bevel(&m,V3(-w,.40f,-d),V3(w,id==2?.77f:.52f,-d+.18f),.042f,cream);
         if(id==2)for(int x=-1;x<=1;x+=2)mb_bevel(&m,V3(x*w-.07f,.25f,-d),V3(x*w+.07f,.56f,d),.034f,blue);
+    }else if(id==5){ // accessible refrigerator shelves, opening toward +Z
+        mb_bevel(&m,V3(-.31f,0,-.28f),V3(.31f,.08f,.28f),.018f,cream);
+        mb_bevel(&m,V3(-.31f,.08f,-.28f),V3(-.265f,1.04f,.28f),.012f,cream);
+        mb_bevel(&m,V3(.265f,.08f,-.28f),V3(.31f,1.04f,.28f),.012f,cream);
+        mb_box(&m,V3(-.265f,.08f,-.28f),V3(.265f,1.04f,-.235f),steel);
+        mb_bevel(&m,V3(-.31f,1.00f,-.28f),V3(.31f,1.04f,.28f),.012f,cream);
+        for(int j=0;j<2;j++){float y=.39f+j*.31f;mb_bevel(&m,V3(-.265f,y-.026f,-.235f),V3(.265f,y,.28f),.006f,cream);mb_cyl(&m,V3(-.26f,y-.013f,.28f),V3(.26f,y-.013f,.28f),.009f,.009f,10,steel,steel,true);}
+        mb_bevel(&m,V3(-.25f,.955f,-.233f),V3(.25f,.985f,-.19f),.006f,cream);
     }else if(id>=4&&id<=7){
         float w=id==7?.48f:.31f,d=.28f,h=id==5?1.04f:.76f;
         mb_bevel(&m,V3(-w,0,-d),V3(w,h,d),.025f,id==5?cream:wood);
@@ -1690,9 +1700,11 @@ void assets_load(void)
 {
     MB hand={0};
     RGBA skin=rgba(0xb98361,0), sleeve=rgba(0x494d46,0);
-    mb_box(&hand,V3(-.044f,-.042f,-.12f),V3(.044f,.042f,.035f),skin);
-    for(int j=0;j<4;j++) mb_box(&hand,V3(-.044f+j*.022f,-.04f,.032f),V3(-.025f+j*.022f,.035f,.076f),skin);
-    mb_box(&hand,V3(-.053f,-.052f,-.35f),V3(.053f,.052f,-.09f),sleeve);
+    mb_ellipsoid(&hand,V3(0,0,-.047f),V3(.042f,.027f,.087f),20,12,skin);
+    for(int j=0;j<4;j++){float x=-.032f+j*.021f,l=.074f+(j==1?.018f:j==2?.012f:0);mb_cyl(&hand,V3(x,0,.012f),V3(x,-.006f,l-.015f),.010f,.008f,12,skin,skin,true);mb_ellipsoid(&hand,V3(x,-.006f,l-.015f),V3(.0085f,.009f,.018f),12,8,skin);mb_ellipsoid(&hand,V3(x,.002f,l-.009f),V3(.0055f,.0018f,.009f),10,6,rgba(0xd3aa90,0));}
+    mb_ellipsoid(&hand,V3(-.040f,-.008f,-.012f),V3(.014f,.017f,.038f),14,8,skin);
+    mb_cyl(&hand,V3(0,0,-.35f),V3(0,0,-.10f),.051f,.037f,20,sleeve,sleeve,true);
+    mb_cyl(&hand,V3(0,0,-.119f),V3(0,0,-.093f),.039f,.036f,20,rgba(0x373b35,0),sleeve,true);
     fp_hand_mesh=mb_upload(&hand);
     build_skeleton();
     sandbox_meshes();
