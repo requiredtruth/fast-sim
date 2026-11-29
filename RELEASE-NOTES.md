@@ -1,3 +1,10 @@
+# Long Road v2.6.6 — Physical pedestrian navigation
+
+- Bounded A* routes with body-width clearance for world geometry and oriented vehicle footprints. Cache waypoints and replan for moving obstructions or stalled progress. Smooth only collision-free segments, with no diagonal corner cutting.
+- Walk to the driver's side door rather than the vehicle center; try alternate interaction positions around pillars and furnishings before skipping inaccessible loot.
+- Collision stops the demo at the last safe step instead of pushing it through obstacles; fix the vehicle collision broadphase for long RVs.
+- Mandatory navigation regression walks from behind a parked car to the front and checks that the character went around it without overlapping geometry; existing pickup and placement gates retained.
+
 # Long Road v2.6.5 — RV, packing, and liquid handling
 
 - New procedural motorhome model with loading bay, bed, cabinetry and larger tank; demo starts in the RV.

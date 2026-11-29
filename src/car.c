@@ -881,7 +881,8 @@ bool cars_push(Vector3 *p, float radius)
     for (int i = 0; i < MAX_CARS; i++) {
         Car *c = &cars[i];
         if (!c->used) continue;
-        if (fabsf(c->pos.x - p->x) > 4 || fabsf(c->pos.z - p->z) > 4) continue;
+        float bound=hypotf(half_l(c),half_w(c))+radius+.05f;
+        if (fabsf(c->pos.x-p->x)>bound||fabsf(c->pos.z-p->z)>bound)continue;
         float bottom = origin_of(c).y, top = bottom + car_models[c->model].size.y;
         if (p->y + 1.7f < bottom + 0.2f || p->y > top) continue;
         Foot f = foot_of(c);

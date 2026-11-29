@@ -161,6 +161,8 @@ extern int difficulty;
 extern bool demo_active, want_demo;
 void demo_reset(void);
 Input demo_control(void);
+Input demo_nav_walk(Vector3 target);
+bool demo_nav_clear(Vector3 p,float radius);
 const char *demo_status(void);
 extern const char *const world_names[WORLD_COUNT];
 extern const char *const world_ids[WORLD_COUNT];

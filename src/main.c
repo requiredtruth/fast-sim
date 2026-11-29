@@ -460,6 +460,18 @@ int main(int argc, char **argv)
             else {c->handbrake=true;c->door_open[0]=true;c->door_angle[0]=1.22f;c->trunk_open=true;c->trunk_angle=1.35f;}
 
         }
+        bool nav_test=play&&!strcmp(script,"navigation");
+        Vector3 nav_goal={0};float nav_max_side=0;int nav_bad=0;
+        if(nav_test){
+            Car *c=&cars[sv.home_car];Ped *p=&peds[PLAYER];
+            Vector3 d,at=road_at(world_start_s()+70,&d);
+            c->pos.x=at.x;c->pos.z=at.z;c->pos.y=ground_y(at.x,at.z)+.7f;
+            c->rot=QuaternionFromAxisAngle((Vector3){0,1,0},atan2f(d.x,d.z));c->vel=(Vector3){0};c->handbrake=true;
+            float half=car_models[c->model].size.z*.5f;
+            p->pos=Vector3Transform((Vector3){0,0,-half-1.0f},car_matrix(c));p->pos.y=ground_y(p->pos.x,p->pos.z);p->vel=(Vector3){0};
+            nav_goal=Vector3Transform((Vector3){0,0,half+1.0f},car_matrix(c));nav_goal.y=ground_y(nav_goal.x,nav_goal.z);
+            world_stream_all();demo_active=true;camera_update(&(Input){0},DT);
+        }
         bool loop_test=play&&!strcmp(script,"loading");
         bool placement_test=play&&(!strcmp(script,"placement")||loop_test);
         int placement_test_frames=0,placement_look_ticks=0;
@@ -518,6 +530,8 @@ int main(int argc, char **argv)
                         in.my = car_kmh(c) < 70 ? 1 : 0.2f;
                         (void)off;
                     }
+                } else if(nav_test){
+                    in=demo_nav_walk(nav_goal);
                 } else if(placement_test){
                     if(!survive_demo_placement_commits()){if(loop_test)in=demo_control();else survive_demo_store(sv.home_car,0,&in);}
                     if(fabsf(in.lx)+fabsf(in.ly)>.001f)placement_look_ticks++;
@@ -530,6 +544,7 @@ int main(int argc, char **argv)
                     in.my = f > 60 ? 0.8f : 0;
                 }
                 tick(&in);
+                if(nav_test){Vector3 p=peds[PLAYER].pos,q=Vector3Transform(p,MatrixInvert(car_matrix(&cars[sv.home_car])));nav_max_side=fmaxf(nav_max_side,fabsf(q.x));if(!demo_nav_clear(p,.30f))nav_bad++;}
                 if(placement_test&&survive_demo_placement_commits()&&placement_test_frames<8){fprintf(stderr,"Placement committed before preview frames\n");return 2;}
             } else { title_camera(DT); world_tick(0); }
             if (t_touch) { Input dummy = { 0 }; hud_touch_update(&dummy, GetScreenWidth(), GetScreenHeight()); }
@@ -544,6 +559,12 @@ int main(int argc, char **argv)
                 EndDrawing();
             }
             if(placement_test&&survive_demo_placement_commits())break;
+            if(nav_test&&Vector3Distance(peds[PLAYER].pos,nav_goal)<.35f)break;
+        }
+        if(nav_test){
+            float left=Vector3Distance(peds[PLAYER].pos,nav_goal);
+            if(left>.40f||nav_bad||nav_max_side<car_models[cars[sv.home_car].model].size.x*.5f+.30f){fprintf(stderr,"Navigation regression failed: distance=%.2f blocked=%d side=%.2f\n",left,nav_bad,nav_max_side);return 2;}
+            fprintf(stderr,"Navigation regression PASS: walked around car, no overlap, side=%.2f\n",nav_max_side);
         }
         if(placement_test){
             int count=0;for(int j=0;j<CARGO_SLOTS;j++)count+=cargo[j].n;

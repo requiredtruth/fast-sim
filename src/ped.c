@@ -508,10 +508,16 @@ static void player_foot(const Input *in, float dt)
     else if (mag > 0.1f) want_yaw = atan2f(wd.x, wd.z);
     p->yaw = turn_to(p->yaw, want_yaw, p->aiming ? 16 : sprint ? 7 : 11, dt);
 
+    Vector3 before=p->pos;
     p->pos.x += hv.x * dt;
     p->pos.z += hv.z * dt;
-    world_push(&p->pos, 0.32f, 1.75f);
-    cars_push(&p->pos, 0.35f);
+    bool blocked=world_push(&p->pos,0.32f,1.75f);
+    blocked=cars_push(&p->pos,0.35f)||blocked;
+    // Never let a collision push autoplay through another solid or across a
+    // vehicle. Stop and let the route planner replan from the last safe step.
+    if(demo_active&&blocked){
+        p->pos=before;p->vel.x=p->vel.z=0;hv.x=hv.z=0;hs=0;
+    }
 
     if ((in->hit & BTN_JUMP) && v->grounded && !v->crouch && !water) {
         v->vy = JUMP_MS;

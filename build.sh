@@ -66,6 +66,9 @@ build_linux() {
         timeout 240 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play loading --shot "$OUT/LongRoad-loading.png" --at 22 2>&1 | tee build/smoke-loading.log
         grep -q 'Placement regression PASS.*physical pickups=1' build/smoke-loading.log
         [[ -s "$OUT/LongRoad-loading.png" ]]
+        timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play navigation --shot "$OUT/LongRoad-navigation.png" --at 22 2>&1 | tee build/smoke-navigation.log
+        grep -q 'Navigation regression PASS' build/smoke-navigation.log
+        [[ -s "$OUT/LongRoad-navigation.png" ]]
         if grep -Ei 'shader error|link error|framebuffer .* incomplete' build/smoke-placement.log; then exit 1; fi
     fi
 }
