@@ -1064,6 +1064,8 @@ bool survive_demo_can_reach(int ci,int effect,Vector3 from){
 static int repair_socket(int ci,int effect){if(ci<0||ci>=MAX_CARS||!cars[ci].used)return -1;for(int j=0;j<7;j++)if((cars[ci].missing_parts&(1u<<j))&&((j<4&&effect==E_TIRE)||(j==4&&effect==E_BATTERY)||(j==5&&effect==E_ENGINE)||(j==6&&effect==E_RADIATOR)))return j;return -1;}
 Vector3 survive_demo_part_approach(int ci,int effect){int j=repair_socket(ci,effect);Car *c=&cars[ci];if(j<0)return c->pos;Vector3 q=car_part_point(c,j),d=Vector3Subtract(q,c->pos);if(j<4){Vector3 local=car_models[c->model].wheel_pos[j];d=Vector3RotateByQuaternion((Vector3){local.x>0?1:-1,0,0},c->rot);}else d=car_fwd(c);d.y=0;q=Vector3Add(q,Vector3Scale(Vector3Normalize(d),.9f));q.y=ground_y(q.x,q.z);return q;}
 bool survive_demo_fit_part(int ci,int effect,Input *in){int j=repair_socket(ci,effect);if(j<0)return false;int it=car_part_item(j),slot=-1;for(int k=0;k<PACK_SLOTS;k++)if(pack[k].n&&pack[k].item==it){slot=k;break;}if(slot<0)return false;if(hand_slot!=slot)hand_select(slot);demo_look_at(car_part_point(&cars[ci],j),in);if(physical_prompt()&&hand_target_kind==HAND_PART&&hand_target_index==ci&&hand_target_part==j){in->hit|=BTN_USE;in->held|=BTN_USE;}return true;}
+static float demo_item_priority(int it);
+static int demo_fit_slot(Slot s);
 int survive_demo_collect(int ci,int effect,Input *in){
     if(ci<0||ci>=MAX_CONTS||!conts[ci].used||peds[PLAYER].car>=0)return 0;
     Cont *c=&conts[ci];
@@ -1077,12 +1079,14 @@ int survive_demo_collect(int ci,int effect,Input *in){
         return 1;
     }
     if(container_closed_kind(c->kind)&&c->open_angle<.30f)return 1;
-    int best=-1,slot=-1;
-    for(int j=0;j<8&&best<0;j++){
+    int best=-1,slot=-1;float priority=-1e9f;
+    for(int j=0;j<8;j++){
         Slot s=cont_items[ci][j];if(s.n<=0||(effect>=0&&items[s.item].effect!=effect))continue;
         Vector3 q=object_pos(ci,j);q.y+=.10f;if(!clear_reach(peds[PLAYER].pos,q))continue;
-        for(int k=0;k<PACK_SLOTS;k++)if(!pack[k].n&&s.n<=items[s.item].stack){best=j;slot=k;break;}
-        if(best<0)for(int k=0;k<PACK_SLOTS;k++)if(pack[k].item==s.item&&pack[k].n+s.n<=items[s.item].stack){best=j;slot=k;break;}
+        int k=demo_fit_slot(s);if(k<0)continue;float score=demo_item_priority(s.item);
+        // Keep an object selected while aiming so moving the camera cannot change the plan.
+        if(demo_pick_ci==ci&&demo_pick_part==j)score+=100;
+        if(score>priority){priority=score;best=j;slot=k;}
     }
     if(best<0)return 0;
     if(demo_pick_ci!=ci||demo_pick_part!=best){demo_pick_ci=ci;demo_pick_part=best;demo_pick_frames=0;demo_pick_since=-1;demo_pick_authorized=false;hand_select(slot);}
@@ -1173,6 +1177,27 @@ bool survive_demo_store(int ci,int slot,Input *in){
     return true;
 }
 int survive_demo_placement_commits(void){return placement_commits;}
+int survive_demo_cargo_candidate(int ci,int item,bool unsorted){
+    if(ci<0||ci>=MAX_CARS||!cars[ci].used)return -1;
+    Slot *inv=car_items(ci);if(!inv)return -1;
+    for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n&&(item<0||inv[j].item==item)&&(!unsorted||!local_cargo_placed[ci][j])&&!cargo_supports_another(ci,j)&&demo_fit_slot(inv[j])>=0)return j;
+    return -1;
+}
+bool survive_demo_retrieve(int ci,int cell,Input *in){
+    if(ci<0||ci>=MAX_CARS||!cars[ci].used||cell<0||cell>=CARGO_SLOTS||!rear_access(ci))return false;
+    Slot *inv=car_items(ci);if(!inv||!inv[cell].n)return false;
+    if(!cargo_access(ci)){
+        const CarModel *m=&car_models[cars[ci].model];
+        Vector3 q=Vector3Transform((Vector3){0,m->trunk_center.y+.25f,-m->size.z*.5f},car_matrix(&cars[ci]));demo_look_at(q,in);
+        if(physical_prompt()&&hand_target_kind==HAND_LID&&hand_target_index==ci){in->hit|=BTN_USE;in->held|=BTN_USE;}return true;
+    }
+    if(cargo_supports_another(ci,cell))return false;
+    int slot=demo_fit_slot(inv[cell]);if(slot<0)return false;if(hand_slot!=slot)hand_select(slot);
+    Vector3 q=car_object_pos(ci,cell);q.y+=.075f;demo_look_at(q,in);
+    if(physical_prompt()&&hand_target_kind==HAND_CARGO&&hand_target_index==ci&&hand_target_part==cell){in->hit|=BTN_USE;in->held|=BTN_USE;}
+    return true;
+}
+bool survive_demo_cargo_present(int ci,int cell){return ci>=0&&ci<MAX_CARS&&cars[ci].used&&cell>=0&&cell<CARGO_SLOTS&&car_items(ci)[cell].n>0;}
 int survive_demo_preview_frames(void){return preview_frames;}
 void survive_demo_placement_fixture(void){
     memset(cargo,0,sizeof cargo);memset(pack,0,sizeof pack);
@@ -1180,6 +1205,31 @@ void survive_demo_placement_fixture(void){
     parked_loaded[sv.home_car]=true;
     memset(local_cargo_placed[sv.home_car],0,sizeof local_cargo_placed[sv.home_car]);
     placement_commits=0;
+}
+// A loot score uses visible stack contents, remaining capacity, and survival
+// needs rather than blindly choosing the first item in the container.
+static float demo_item_priority(int it){
+    Item *t=&items[it];float v=1.0f;
+    if(t->kind==IK_FOOD)v=sv.food<65?10:5;
+    if(t->kind==IK_DRINK)v=sv.water<70?12:6;
+    if(t->kind==IK_MED)v=sv.bleed>.01f?13:4;
+    if(t->kind==IK_FUEL||t->kind==IK_PART)v=5;
+    if(!strcmp(t->id,"wood")||!strcmp(t->id,"lighter")||!strcmp(t->id,"matches"))v=7;
+    if(!strcmp(t->id,"raw_meat")||!strcmp(t->id,"raw_fish")||!strcmp(t->id,"rice")||!strcmp(t->id,"beans"))v=8;
+    if(pack_count(it)>0)v-=2;
+    return v;
+}
+static int demo_fit_slot(Slot s){
+    for(int k=0;k<PACK_SLOTS;k++)if(pack[k].n&&pack[k].item==s.item&&pack[k].n+s.n<=items[s.item].stack)return k;
+    for(int k=0;k<PACK_SLOTS;k++)if(!pack[k].n&&s.n<=items[s.item].stack)return k;
+    return -1;
+}
+float survive_demo_loot_score(int ci,int effect,bool capacity){
+    if(ci<0||ci>=MAX_CONTS||!conts[ci].used||!physical_kind(conts[ci].kind))return -1;
+    ensure_loot(ci);float best=-1;
+    for(int j=0;j<8;j++){Slot s=cont_items[ci][j];if(!s.n||(effect>=0&&items[s.item].effect!=effect)||(capacity&&demo_fit_slot(s)<0))continue;
+        float v=demo_item_priority(s.item);if(v>best)best=v;}
+    return best;
 }
 bool survive_demo_has_item(int ci,int effect){
     if(ci<0||ci>=MAX_CONTS||!conts[ci].used||!physical_kind(conts[ci].kind))return false;
@@ -1798,6 +1848,7 @@ void survive_reset(uint32_t seed)
     if(demo_active){
         pack_add(pack,PACK_SLOTS,find_id("water"),1);pack_add(pack,PACK_SLOTS,find_id("beans"),1);pack_add(pack,PACK_SLOTS,find_id("gas_empty"),1);pack_add(pack,PACK_SLOTS,find_id("bandage"),1);
         pack_add(cargo,CARGO_SLOTS,find_id("siphon"),1);
+        pack_add(cargo,CARGO_SLOTS,find_id("lighter"),1);
     }else{
         for (int i = 0; i < nstart; i++) {int left=pack_add(pack,PACK_SLOTS,start_kit[i].item,start_kit[i].n);if(left)pack_add(cargo,CARGO_SLOTS,start_kit[i].item,left);}
         pack_add(cargo, CARGO_SLOTS, find_id("gas_can"), 1);

@@ -24,6 +24,7 @@ Slot start_kit[16]; int nstart;
 
 static const char *BASE =
 "# ---- food\n"
+"item id=hot_beans name=\"Hot beans\" kind=food eat=34 warm=10 weight=0.45 stack=8 price=8 icon=can color=d19a48 desc=\"A hot meal cooked at the campfire.\"\n"
 "item id=beans name=\"Can of beans\" kind=food eat=28 water=-2 weight=0.45 stack=8 price=6 icon=can color=c89a50 loot=shelf:7,fridge:2,trunk:2,bag:3,crate:3,desk:1 desc=\"Cold beans. Better than nothing.\"\n"
 "item id=soup name=\"Canned soup\" kind=food eat=24 water=8 weight=0.45 stack=8 price=7 icon=can color=c05040 loot=shelf:6,trunk:1,bag:2,crate:2 desc=\"Salty and warm if you heat it.\"\n"
 "item id=peaches name=\"Canned peaches\" kind=food eat=18 water=12 weight=0.45 stack=8 price=7 icon=can color=e8a040 loot=shelf:5,fridge:2,bag:1 desc=\"Syrup counts as water, right?\"\n"
@@ -173,6 +174,7 @@ static const char *BASE =
 "recipe id=bandages out=bandage:2 in=rags:2\n"
 "recipe id=boil_water out=water:1 in=dirty_water:1 fire=1\n"
 "recipe id=cook_meat out=meat:1 in=raw_meat:1 fire=1\n"
+"recipe id=warm_beans out=hot_beans:1 in=beans:1 fire=1\n"
 "recipe id=cook_fish out=fish:1 in=raw_fish:1 fire=1\n"
 "recipe id=patch_kit out=patch:1 in=tape:1,rags:1\n"
 "recipe id=armor out=armor_kit:1 in=scrap:8,tape:2 tool=toolkit\n"

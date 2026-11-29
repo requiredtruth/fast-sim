@@ -475,6 +475,13 @@ int main(int argc, char **argv)
             if(!checked){fprintf(stderr,"Room entry regression: no generated rooms found\\n");return 2;}
             fprintf(stderr,"Room entry regression PASS: %d indoor containers mapped\\n",checked);
         }
+        if(play&&!strcmp(script,"inspect")){
+            Slot saved[PACK_SLOTS];memcpy(saved,pack,sizeof saved);float fire=sv.camp_fire;Vector3 old=sv.camp_p;int beans=item_find("beans"),hot=item_find("hot_beans"),recipe=-1;
+            for(int i=0;i<nrecipes;i++)if(!strcmp(recipes[i].id,"warm_beans"))recipe=i;
+            memset(pack,0,sizeof saved);pack[0]=(Slot){beans,1};sv.camp_fire=60;sv.camp_p=peds[PLAYER].pos;
+            if(recipe<0||hot<0||!recipe_make(recipe)||pack_count(beans)!=0||pack_count(hot)!=1){fprintf(stderr,"Cooking regression failed\\n");return 2;}
+            memcpy(pack,saved,sizeof saved);sv.camp_fire=fire;sv.camp_p=old;fprintf(stderr,"Cooking regression PASS\\n");
+        }
         bool trip_test=play&&!strcmp(script,"trip");float trip_start=0;int trip_exits=0;bool trip_in=false;
         if(trip_test){demo_active=true;new_game(seed?seed:42);start_play();demo_reset();Ped *p=&peds[PLAYER];Car *c=&cars[sv.home_car];p->car=sv.home_car;p->state=PS_IN_CAR;c->driver=PLAYER;pv[PLAYER].sit=1;p->pos=c->pos;trip_start=road_s(c->pos);trip_in=true;camera_update(&(Input){0},DT);}
         bool escape_test=play&&!strcmp(script,"escape");

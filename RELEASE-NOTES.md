@@ -1,3 +1,11 @@
+# Long Road v2.6.11 — Purposeful survival routine
+
+- Initial RV organization physically retrieves loose starter cargo and uses the same visible placement controls; sorts other carried gear before departing, with bounded retries.
+- Faster jogging along clear segments, slower near doorways and obstacles. Prior clearance and collision protections retained.
+- Loot selection values food, water, fuel, tools and ingredients; considers hotbar capacity, remembers targeted items, and continues collecting after a batch unload while the stop budget remains. Stop search budget increased.
+- Explicit camp cooking sequence uses gathered ingredients, retrieves lighter from cargo where needed, finds clear off-road space, lights a real fire, waits while cooking, then consumes or retains the result. Warm beans recipe added. No automatic resource creation. Existing craft and sleep features retained.
+- Cooking ingredient/output regression added to inspect gate. Existing navigation, physical pickup/placement and 250m road progress tests retained.
+
 # Long Road v2.6.10 — Committed road maneuvers and detachable vehicle parts
 
 - Replace repeated scouting exits with two-stage footprint-scored forward/reverse maneuvers. Road merge target persists, forward road progress is measured, and routine scavenging cannot interrupt a maneuver. Start demo RV aligned with the road on the starting station approach.

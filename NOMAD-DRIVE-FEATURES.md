@@ -56,3 +56,6 @@ Never remove existing features without express permission. Keep the compressed p
 ## v2.6.10 implementation update
 - Partial physical part assembly: four wheels, battery, engine, radiator. Actual sockets, carry/remove/refit, missing-part drivability and save state. Full opening hood, component condition carried with each object, and additional detachable accessories are still outstanding.
 - Road recovery now chooses maneuvers while remaining aboard rather than repeatedly scouting and re-entering; road-distance regression added.
+
+## v2.6.11 implementation update
+- Demo performs initial cargo organization, repeated scavenging trips, faster clear-path jogging, and timed campfire cooking with actual recipe ingredients. Physical cookware, coffee preparation, refrigeration, and complete interior appliances are still pending.
