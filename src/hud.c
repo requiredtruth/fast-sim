@@ -512,7 +512,7 @@ static void weapon_box(void)
 static void crosshair(void)
 {
     Ped *p = &peds[PLAYER];
-    if (p->car >= 0 || !p->aiming) return;
+    if (p->car >= 0 || (!p->aiming && !camera_first_person())) return;
     Vector2 c = { W / 2.0f, H / 2.0f };
     Color col = aim_target >= 0 ? DANGER : WHITE;
     float r = 9 * S, g = 4 * S;
@@ -557,7 +557,7 @@ static void search_ring(void)
     Vector2 c = { W / 2.0f, H * 0.58f };
     float k = Clamp(search_t / 1.4f, 0, 1);
     DrawRing(c, 18 * S, 24 * S, -90, -90 + 360 * k, 32, ACCENT);
-    text("SEARCHING", c.x, c.y + 32 * S, 13 * S, INK, 1);
+    if (!camera_first_person()) text("SEARCHING", c.x, c.y + 32 * S, 13 * S, INK, 1);
 }
 
 static void danger_overlay(void)
@@ -610,6 +610,7 @@ static void layout_touch(bool in_car)
         tc_pos[TC_HAND] = (Vector2){ W - m - big * 3.4f, H - m - big * 2.8f }; tc_r[TC_HAND] = sm;
         tc_pos[TC_CAM] = (Vector2){ m + sm, H * 0.42f + 2.4f * sm }; tc_r[TC_CAM] = sm;
     } else {
+        tc_pos[TC_CAM] = (Vector2){ m + sm, H * 0.30f }; tc_r[TC_CAM] = sm;
         bool armed = peds[PLAYER].weapon != W_FIST;
         tc_pos[TC_FIRE] = (Vector2){ W - m - big, H - m - big }; tc_r[TC_FIRE] = big;
         tc_pos[TC_JUMP] = (Vector2){ W - m - big * 3.1f, H - m - med * 0.8f }; tc_r[TC_JUMP] = med;
@@ -713,6 +714,7 @@ bool hud_touch_update(Input *in, int w, int h)
         if (tc_down[TC_SWAP]) in->held |= BTN_NEXT;
         if (tc_down[TC_CROUCH]) in->held |= BTN_CROUCH;
         if (tc_down[TC_RELOAD]) in->held |= BTN_RELOAD;
+        if (tc_down[TC_CAM]) in->held |= BTN_CAM;
     }
     return true;
 }
@@ -764,6 +766,7 @@ static void draw_touch(void)
         touch_button(TC_SWAP, "SWAP", -1);
         touch_button(TC_CROUCH, "DUCK", -1);
         touch_button(TC_RELOAD, "RELOAD", -1);
+        touch_button(TC_CAM, "CAM", -1);
         bool joy = false;
         for (int k = 0; k < 10; k++) if (touches[k].live && touches[k].ctl == TC_JOY) joy = true;
         if (joy) {
@@ -861,7 +864,7 @@ static void pack_screen(void)
         bool usable = garden_item(it) || wardrobe_item(it) || (items[it].effect != E_NONE && items[it].effect != E_WEAPON);
         if (!strcmp(items[it].id, "wood") || !strcmp(items[it].id, "rod")) usable = true;
         if (button(rect(d.x + 10 * S, by, bw, 44 * S), items[it].effect == E_LIGHT && items[it].value <= 1 ? (sv.torch_on ? "LIGHT OFF" : "LIGHT ON") : wardrobe_item(it) ? "EQUIP/REMOVE" : "USE", usable))
-            item_use(it);
+            if (item_use(it) && camera_first_person()) { survive_use_visual(it); ui_screen = UI_NONE; }
         if (button(rect(d.x + 20 * S + bw, by, bw, 44 * S), "DROP", true)) pack_drop(sel_slot);
         if (button(rect(d.x + 10 * S, by - 50 * S, d.width - 20 * S, 44 * S), "PLACE ONE IN WORLD", peds[PLAYER].car < 0))
             placement_begin(sel_slot);
@@ -1409,7 +1412,7 @@ void hud_draw(int w, int h)
         }
         if (placement_active()) {
             float x = W * .5f - 210 * S, y = H - 85 * S;
-            text(is_touch_device() ? "AIM AT A SURFACE AND TAP USE" : "AIM AT A SURFACE   E PLACE   Z ROTATE   ESC CANCEL", W * .5f, y - 30 * S, 16 * S, SAND, 1);
+            text(survive_trunk_target() ? "USE TO PUT ITEM IN TRUNK" : is_touch_device() ? "AIM AT A SURFACE AND TAP USE" : "AIM AT A SURFACE   E PLACE   Z ROTATE   ESC CANCEL", W * .5f, y - 30 * S, 16 * S, SAND, 1);
             if (button(rect(x, y, 195 * S, 48 * S), "ROTATE", true)) placement_rotate();
             if (button(rect(x + 225 * S, y, 195 * S, 48 * S), "CANCEL", true)) placement_cancel();
         }
@@ -1424,6 +1427,9 @@ void hud_draw(int w, int h)
         search_ring();
         danger_overlay();
         prompt_line();
+        if (ui_screen == UI_NONE && !demo_active && !placement_active() && survive_physical_menu_available()) {
+            if (button(rect(W*.5f-72*S,H*.79f,144*S,38*S),"ITEM / CAR MENU",true)) survive_physical_menu();
+        }
         messages();
         draw_touch();
     }

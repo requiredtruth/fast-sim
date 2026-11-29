@@ -467,6 +467,7 @@ void peds_draw(int pass)
         Ped *p = &peds[i];
         Priv *v = &pv[i];
         if (!p->used || !v->ready) continue;
+        if (i == PLAYER && pass == PASS_MAIN && camera_first_person()) continue;
         Vector3 d = Vector3Subtract(p->pos, cam.position);
         float dist2 = d.x * d.x + d.z * d.z;
         if (dist2 > maxd * maxd) continue;

@@ -39,6 +39,9 @@ enum { CAR_SEDAN, CAR_HATCH, CAR_WAGON, CAR_PICKUP, CAR_SUV, CAR_VAN, CAR_JEEP, 
 
 typedef struct {
     Mesh body;            // colors.rgb albedo, colors.a = CM_* material
+    Mesh trunk_lid;       // separate hinged procedural panel (where supported)
+    Vector3 trunk_hinge, trunk_center;
+    float trunk_width, trunk_depth;
     Mesh wheel;           // one wheel, centred on its axle, axle along x, outer face +x
     Vector3 wheel_pos[4]; // FL FR RL RR, model space
     float wheel_r;
@@ -216,6 +219,8 @@ typedef struct {
     float radiator;        // 0..100, overheats when low
     float heat;            // engine temperature 0..1.3, > 1 damages
     bool armor, stalled, owned;
+    bool trunk_open;
+    float trunk_angle;
     int cargo;             // inventory slot block for this car, -1 none
     uint32_t key;          // stable id for wrecks placed by the world
 } Car;
@@ -270,6 +275,8 @@ enum { ROLE_DRIFTER, ROLE_TRADER, ROLE_RAIDER, ROLE_HITCHER };
 
 extern Ped peds[MAX_PEDS];
 extern Camera3D cam;
+bool camera_first_person(void);
+extern Mesh fp_hand_mesh;
 void drone_cmd(const char *cmd, const float *v);
 void debug_parse(const char *list);
 void debug_draw(void);
@@ -415,6 +422,10 @@ bool car_strip(int ci);
 bool car_claim(int ci);
 bool pack_drop(int slot);
 void placement_begin(int slot);
+void survive_use_visual(int item);
+bool survive_physical_menu_available(void);
+void survive_physical_menu(void);
+bool survive_trunk_target(void);
 void placement_rotate(void);
 void placement_cancel(void);
 bool placement_active(void);

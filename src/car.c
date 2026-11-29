@@ -1799,6 +1799,13 @@ void cars_draw(int pass)
         if (c->ai == AI_WRECK) tint = (Color){ 34, 32, 30, 255 };
         tint.a = (unsigned char)flags;
         draw_mesh(m->body, M, tint, MAT_CAR);
+        if (m->trunk_lid.vaoId) {
+            // Only advance the hinge once per rendered frame, not in the shadow pass.
+            if(pass==PASS_MAIN) c->trunk_angle += ((c->trunk_open ? 1.35f : 0)-c->trunk_angle)*fminf(1,GetFrameTime()*9);
+            Vector3 h=m->trunk_hinge;
+            Matrix lid=MatrixMultiply(MatrixMultiply(MatrixRotateX(c->trunk_angle),MatrixTranslate(h.x,h.y,h.z)),M);
+            draw_mesh(m->trunk_lid,lid,tint,MAT_CAR);
+        }
         Color wt = c->ai == AI_WRECK ? (Color){ 60, 60, 60, 255 } : WHITE;
         wt.a = 0;
         for (int w = 0; w < 4; w++) {

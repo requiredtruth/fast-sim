@@ -8,7 +8,8 @@ float cam_yaw, cam_pitch = -0.12f;
 static const float foot_dist[3] = { 2.6f, 3.6f, 5.2f };
 static const float car_scale[3] = { 0.8f, 1.0f, 1.4f };
 
-static int dist_mode = 1;
+static int dist_mode = 3; // eye-level on foot; three original chase distances remain
+bool camera_first_person(void) { return dist_mode == 3 && peds[PLAYER].used && peds[PLAYER].car < 0 && peds[PLAYER].state != PS_DEAD && peds[PLAYER].state != PS_RAGDOLL; }
 static float look_idle_s;
 static float aim_k, car_k, clip_d = 4;
 static Vector3 pivot_s;
@@ -50,7 +51,14 @@ static void foot_cam(const Input *in, float dt, Vector3 *pos, Vector3 *tgt, floa
     pivot_s.y += (head.y - pivot_s.y) * ky;
 
     aim_k += ((p->aiming ? 1 : 0) - aim_k) * (1 - expf(-9 * dt));
-    float dist = Lerp(foot_dist[dist_mode], 1.9f, aim_k);
+    if (camera_first_person()) {
+        Vector3 dir = look_dir(cam_yaw, cam_pitch);
+        *pos = Vector3Add(head, (Vector3){ 0, .07f, 0 });
+        *tgt = Vector3Add(*pos, Vector3Scale(dir, 20));
+        *fov = Lerp(72, 52, aim_k);
+        return;
+    }
+    float dist = Lerp(foot_dist[dist_mode % 3], 1.9f, aim_k);
     float shoulder = Lerp(0.35f, 0.7f, aim_k);
     Vector3 dir = look_dir(cam_yaw, cam_pitch), right = { -cosf(cam_yaw), 0, sinf(cam_yaw) };
     Vector3 want = Vector3Add(Vector3Add(pivot_s, Vector3Scale(right, shoulder)), Vector3Scale(dir, -dist));
@@ -99,7 +107,7 @@ static void car_cam(const Input *in, float dt, Vector3 *pos, Vector3 *tgt, float
     float pitch = -0.2f - fminf(fabsf(spd) * 0.002f, 0.06f) + car_poff;
     cam_pitch = pitch;
 
-    float dist = (m->size.z * 0.5f + 3.2f) * car_scale[dist_mode] + fminf(fabsf(spd) * 0.04f, 1.8f);
+    float dist = (m->size.z * 0.5f + 3.2f) * car_scale[dist_mode == 3 ? 1 : dist_mode] + fminf(fabsf(spd) * 0.04f, 1.8f);
     Vector3 centre = Vector3Add(c->pos, (Vector3){ 0, m->size.y * 0.5f + 0.15f, 0 });
     Vector3 dir = look_dir(yaw, pitch);
     float cd = clear_dist(centre, Vector3Scale(dir, -1), dist);
@@ -143,7 +151,7 @@ void camera_update(const Input *in, float dt)
 {
     Ped *p = &peds[PLAYER];
     bool incar = p->used && p->state == PS_IN_CAR && p->car >= 0 && cars[p->car].used;
-    if (in->hit & BTN_CAM) dist_mode = (dist_mode + 1) % 3;
+    if (in->hit & BTN_CAM) dist_mode = (dist_mode + 1) % 4;
     if (fabsf(in->lx) + fabsf(in->ly) > 1e-5f) look_idle_s = 0; else look_idle_s += dt;
 
     if (!incar) {
@@ -151,7 +159,7 @@ void camera_update(const Input *in, float dt)
         cam_pitch = Clamp(cam_pitch - in->ly, -1.15f, 0.85f);
         Priv *v = &pv[PLAYER];
         // behind the player again when running and the mouse is quiet
-        if (p->used && look_idle_s > 1.0f && v->speed > 1.5f && !p->aiming && p->state != PS_DEAD) {
+        if (!camera_first_person() && p->used && look_idle_s > 1.0f && v->speed > 1.5f && !p->aiming && p->state != PS_DEAD) {
             float d = angle_diff(cam_yaw, p->yaw);
             if (fabsf(d) < 2.3f) {
                 float gain = fabsf(d) < 0.8f ? 1.6f : 0.5f;

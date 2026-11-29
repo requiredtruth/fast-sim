@@ -1,3 +1,12 @@
+# First-person hands-on scavenging (v2.4.0)
+
+- Eye-level walking is the default; CAM cycles the original chase perspectives. Added walking CAM control and crosshair on Android.
+- Searching shows individual procedural 3D loot stacks in reach; aim and Use to take one at a time. The original loot panel remains available through Item / Car Menu.
+- Bag Place carries a visible procedural item in hand, previews its placement, rotates and places it. Successful item uses show a short hand/item movement.
+- Sedans and muscle cars have a recessed rear cargo bay and animated deck lid. Pickups have accessible open-bed cargo. Approach the rear, Use to open/close cargo access, aim at a stack to retrieve one item, or carry a bag item and Use to deposit it. Other vehicles retain the existing car menu and trunk storage.
+- Cargo is still the existing persistent home-car inventory; no new textures or external models. Existing crafting, farming, building, city, demo, repair, menus and other features remain.
+- First-person driving interiors, fully articulated hand animations and true rigid-body loose cargo are not yet implemented.
+
 ## Android launch hotfix (v2.3.1)
 
 - Initialize Android window and raylib before reading settings; use ordinary filesystem reads for settings, mods and trip saves instead of APK asset loading.

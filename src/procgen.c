@@ -191,6 +191,7 @@ static int face_kind(int e)
     }
 }
 
+static int open_rear_sections;
 static void loft(MB *m, const St *st, int n, FaceCol fc, RGBA capf, RGBA capb)
 {
     Vector3 in = V3(0, (st[0].y0 + st[0].y1) * 0.5f, (st[0].z + st[n - 1].z) * 0.5f);
@@ -199,6 +200,7 @@ static void loft(MB *m, const St *st, int n, FaceCol fc, RGBA capf, RGBA capb)
         sect(&st[s], a); sect(&st[s + 1], b);
         Vector3 inner = V3(0, (st[s].y0 + st[s].y1 + st[s + 1].y0 + st[s + 1].y1) * 0.25f, (st[s].z + st[s + 1].z) * 0.5f);
         for (int e = 0; e < 8; e++) {
+            if (s < open_rear_sections && e == 4) continue;
             int f = (e + 1) & 7;
             // edge e runs from point e to e+1
             int kind = face_kind(e == 3 ? 3 : e == 4 ? 4 : e == 5 ? 5 : e);
@@ -301,7 +303,32 @@ static void build_car(int id, CarSpec s)
     if (s.style == 3 || s.style == 8) { // pickups and trucks: cab and bed are separate; body ends behind the cab
         lower[0].z = s.cab_z0 - 0.25f; lower[1].z = s.cab_z0 - 0.15f; lower[2].z = s.cab_z0;
     }
-    loft(&m, lower, 6, fc_body, PAINT, PAINT);
+    // Split the rear deck into a real hinged lid, with a recessed cargo floor.
+    bool deck = s.style == 0 || s.style == 7;
+    if (deck) {
+        // Insert a section at the cabin rear, so opening the trunk never removes the hood.
+        St rear[7] = { lower[0], lower[1], lower[2], {s.cab_z0, W, y0, yb, .12f}, lower[3], lower[4], lower[5] };
+        open_rear_sections = 3;
+        loft(&m, rear, 7, fc_body, PAINT, PAINT);
+        open_rear_sections = 0;
+        cm->trunk_hinge = V3(0, yb, s.cab_z0);
+        cm->trunk_center = V3(0, yb-.19f, (zr+s.cab_z0)*.5f);
+        cm->trunk_width = 2*(W-.20f); cm->trunk_depth = s.cab_z0-zr-.15f;
+        mb_box(&m, V3(-W+.10f,yb-.24f,zr+.08f), V3(W-.10f,yb-.19f,s.cab_z0), DARK);
+        mb_box(&m, V3(-W+.10f,yb-.19f,s.cab_z0-.025f), V3(W-.10f,yb,s.cab_z0+.025f), DARK);
+        MB lid = {0};
+        for (int k=0;k<3;k++) {
+            Vector3 a[8],b[8]; sect(&rear[k],a); sect(&rear[k+1],b);
+            Vector3 o=cm->trunk_hinge;
+            mb_quad(&lid,sub(a[4],o),sub(a[5],o),sub(b[5],o),sub(b[4],o),PAINT,V3(0,-1,0));
+            mb_quad(&lid,sub(a[5],o),sub(a[4],o),sub(b[4],o),sub(b[5],o),DARK,V3(0,1,0));
+        }
+        cm->trunk_lid=mb_upload(&lid);
+    } else loft(&m, lower, 6, fc_body, PAINT, PAINT);
+    if (s.style == 3) {
+        cm->trunk_center=V3(0,yb+.025f,(zr+s.cab_z0)*.5f);
+        cm->trunk_width=2*(W-.16f); cm->trunk_depth=s.cab_z0-zr-.15f;
+    }
 
     // cabin / greenhouse
     if (s.style != 9) {
@@ -1447,8 +1474,15 @@ static void sandbox_meshes(void)
     for(int i=0;i<repair_part_count;i++)repair_parts[i].mesh=repair_mesh(repair_parts[i].shape);
 }
 
+Mesh fp_hand_mesh;
 void assets_load(void)
 {
+    MB hand={0};
+    RGBA skin=rgba(0xb98361,0), sleeve=rgba(0x494d46,0);
+    mb_box(&hand,V3(-.044f,-.042f,-.12f),V3(.044f,.042f,.035f),skin);
+    for(int j=0;j<4;j++) mb_box(&hand,V3(-.044f+j*.022f,-.04f,.032f),V3(-.025f+j*.022f,.035f,.076f),skin);
+    mb_box(&hand,V3(-.053f,-.052f,-.35f),V3(.053f,.052f,-.09f),sleeve);
+    fp_hand_mesh=mb_upload(&hand);
     build_skeleton();
     sandbox_meshes();
     build_cars();
