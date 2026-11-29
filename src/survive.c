@@ -41,6 +41,9 @@ static int demo_place_car=-1,demo_place_slot=-1,preview_frames,placement_commits
 static float preview_start=-1,demo_place_yaw;
 static Vector3 demo_place_aim,preview_point;
 static bool demo_place_authorized;
+static int demo_pick_ci=-1,demo_pick_part=-1,demo_pick_frames,demo_pick_count;
+static float demo_pick_since=-1;
+static bool demo_pick_authorized;
 static Vector3 aim_cargo_point;
 static void init_car_loot(int ci);
 static int hand_cargo_car=-1, hand_cargo_slot=-1, hand_cont=-1, hand_cont_slot=-1;
@@ -983,42 +986,75 @@ static bool physical_action(int kind,int i,int j){
     }
 }
 static bool physical_interact(void){
-    return physical_prompt() && physical_action(hand_target_kind,hand_target_index,hand_target_part);
+    if(!physical_prompt())return false;
+    if(demo_active&&hand_target_kind==HAND_ITEM){
+        if(!demo_pick_authorized||hand_target_index!=demo_pick_ci||hand_target_part!=demo_pick_part)return true;
+        int ci=hand_target_index,j=hand_target_part,n=cont_items[ci][j].n;
+        physical_action(HAND_ITEM,ci,j);demo_pick_authorized=false;
+        if(n>0&&cont_items[ci][j].n==0){demo_pick_count++;ped_play(PLAYER,A_INTERACT);}
+        demo_pick_ci=-1;demo_pick_frames=0;demo_pick_since=-1;return true;
+    }
+    return physical_action(hand_target_kind,hand_target_index,hand_target_part);
 }
 // Autoplay uses the same object transfer as a manual pickup, one object at a time.
 // Look at the actual mesh before transferring it; opening a lid is its own action.
-int survive_demo_collect(int ci,int effect){
+static void demo_look_at(Vector3 q,Input *in){
+    extern float cam_yaw,cam_pitch;
+    Vector3 d=Vector3Subtract(q,cam.position);
+    float y=remainderf(atan2f(d.x,d.z)-cam_yaw,2*PI),p=atan2f(d.y,hypotf(d.x,d.z))-cam_pitch;
+    in->lx=-Clamp(y,-.027f,.027f);in->ly=-Clamp(p,-.022f,.022f);
+}
+int survive_demo_collect(int ci,int effect,Input *in){
     if(ci<0||ci>=MAX_CONTS||!conts[ci].used||peds[PLAYER].car>=0)return 0;
     Cont *c=&conts[ci];
     if(!physical_kind(c->kind)||dist_xz(c->p,peds[PLAYER].pos)>2.4f)return 0;
     ensure_loot(ci);
     if(container_closed_kind(c->kind)&&!c->opened){
-        physical_action(HAND_CONTAINER,ci,0);ped_play(PLAYER,A_INTERACT);return 1;
+        Vector3 q=container_local(c,(Vector3){0,c->kind==CT_CRATE?.75f:c->kind==CT_TOOLBOX?.55f:1.05f,-.58f});
+        demo_look_at(q,in);
+        if(physical_prompt()&&hand_target_kind==HAND_CONTAINER&&hand_target_index==ci){in->hit|=BTN_USE;in->held|=BTN_USE;}
+        return 1;
     }
     if(container_closed_kind(c->kind)&&c->open_angle<.30f)return 1;
-    int best=-1;
-    for(int j=0;j<8;j++){
-        Slot s=cont_items[ci][j];if(s.n<=0)continue;
-        if(effect>=0&&items[s.item].effect!=effect)continue;
-        for(int k=0;k<PACK_SLOTS;k++){
-            if((!pack[k].n||pack[k].item==s.item)&&pack[k].n+s.n<=items[s.item].stack){best=j;break;}
-        }
-        if(best>=0)break;
+    int best=-1,slot=-1;
+    for(int j=0;j<8&&best<0;j++){
+        Slot s=cont_items[ci][j];if(s.n<=0||(effect>=0&&items[s.item].effect!=effect))continue;
+        for(int k=0;k<PACK_SLOTS;k++)if(!pack[k].n&&s.n<=items[s.item].stack){best=j;slot=k;break;}
+        if(best<0)for(int k=0;k<PACK_SLOTS;k++)if(pack[k].item==s.item&&pack[k].n+s.n<=items[s.item].stack){best=j;slot=k;break;}
     }
     if(best<0)return 0;
-    extern float cam_yaw,cam_pitch;
-    Vector3 q=object_pos(ci,best);q.y+=.10f;
-    Vector3 d=Vector3Subtract(q,cam.position);
-    float yaw=atan2f(d.x,d.z),pitch=Clamp(atan2f(d.y,hypotf(d.x,d.z)),-1.15f,.85f);
-    if(fabsf(remainderf(yaw-cam_yaw,2*PI))>.08f||fabsf(pitch-cam_pitch)>.08f){
-        cam_yaw=yaw;cam_pitch=Clamp(pitch,-1.15f,.85f);return 1;
+    if(demo_pick_ci!=ci||demo_pick_part!=best){demo_pick_ci=ci;demo_pick_part=best;demo_pick_frames=0;demo_pick_since=-1;demo_pick_authorized=false;hand_select(slot);}
+    Vector3 q=object_pos(ci,best);q.y+=.10f;demo_look_at(q,in);
+    if(physical_prompt()&&hand_target_kind==HAND_ITEM&&hand_target_index==ci&&hand_target_part==best&&demo_pick_frames>=6&&demo_pick_since>=0&&game_s-demo_pick_since>=.45f){
+        demo_pick_authorized=true;in->hit|=BTN_USE;in->held|=BTN_USE;return 2;
     }
-    physical_action(HAND_ITEM,ci,best);ped_play(PLAYER,A_INTERACT);return 2;
+    return 1;
+}
+int survive_demo_pickups(void){return demo_pick_count;}
+int survive_demo_start_loot(void){
+    demo_pick_count=0;demo_pick_ci=-1;demo_pick_frames=0;demo_pick_since=-1;demo_pick_authorized=false;
+    placement_commits=0;
+    if(sv.home_car<0||!cars[sv.home_car].used)return -1;
+    Car *c=&cars[sv.home_car];const CarModel *m=&car_models[c->model];
+    int slot=-1;for(int i=0;i<PACK_SLOTS;i++)if(pack[i].n==1){slot=i;break;}
+    if(slot<0)for(int i=0;i<PACK_SLOTS;i++)if(pack[i].n){slot=i;break;}
+    if(slot<0)return -1;
+    // Lay one existing starter stack beside the parked car, conserving all items.
+    Vector3 q=Vector3Transform((Vector3){1.55f,0,-m->size.z*.5f-1.15f},car_matrix(c));
+    q.y=ground_y(q.x,q.z)+.025f;
+    int ci=ground_drop(q,CT_BAG);if(ci<0)return -1;
+    conts[ci].placed=true;conts[ci].yaw=0;cont_items[ci][0]=pack[slot];pack[slot].n=0;hand_select(slot);
+    return ci;
 }
 // Autoplay emits normal mouse-look deltas and the USE button; it cannot write cargo.
 bool survive_demo_store(int ci,int slot,Input *in){
     if(slot<0||slot>=PACK_SLOTS||!pack[slot].n||!rear_access(ci)){placement_cancel();return false;}
-    if(!cargo_access(ci)){physical_action(HAND_LID,ci,0);return true;}
+    if(!cargo_access(ci)){
+        Car *c=&cars[ci];const CarModel *m=&car_models[c->model];
+        Vector3 q=Vector3Transform((Vector3){0,m->trunk_center.y+.25f,-m->size.z*.5f},car_matrix(c));demo_look_at(q,in);
+        if(physical_prompt()&&hand_target_kind==HAND_LID&&hand_target_index==ci){in->hit|=BTN_USE;in->held|=BTN_USE;}
+        return true;
+    }
     if(cars[ci].model!=CAR_PICKUP&&cars[ci].trunk_angle<.75f)return true;
     init_car_loot(ci);
     if(!placement_active()||demo_place_car!=ci||demo_place_slot!=slot){
@@ -1551,6 +1587,10 @@ void survive_draw(int pass)
             draw_mesh(fp_hand_mesh,at,WHITE,MAT_PROP);
             if(held>=0) {pos=Vector3Add(pos,Vector3Scale(up,.05f));item_draw_scaled(held,pos,yaw,false,.7f);}
         }
+    }
+    if(pass==PASS_MAIN&&demo_active&&demo_pick_ci>=0){
+        if(physical_prompt()&&hand_target_kind==HAND_ITEM&&hand_target_index==demo_pick_ci&&hand_target_part==demo_pick_part){if(demo_pick_since<0)demo_pick_since=game_s;demo_pick_frames++;}
+        else{demo_pick_since=-1;demo_pick_frames=0;}
     }
     if(pass==PASS_MAIN && placement_active()){
         bool valid=placement_preview();

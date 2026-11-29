@@ -1,3 +1,10 @@
+# Long Road v2.6.4 — Visible autoplay loading loop
+
+- Every demo opens with a real existing starter item beside the car: walk to it, aim and pick up, hold it, walk back, open the hatch, aim the green/white wireframe and confirm. No item creation or duplicate deposit.
+- Regular scavenging prioritizes carrying each collected object back to the car, rather than waiting for five full slots.
+- Pickup requires normal look input, a visible targeted item and USE; loading uses the existing gated placement path.
+- Adds a full demo-controller loading regression to release CI, with physical pickup, look motion, visible placement preview and item conservation.
+
 # Long Road v2.6.3 — Mouse-driven demo placement
 
 - Autoplay steers the camera with normal look input and confirms via USE only after a stable, valid wireframe has rendered for at least 0.9 seconds and eight frames.

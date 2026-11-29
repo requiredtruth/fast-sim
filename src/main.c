@@ -235,7 +235,7 @@ static void tick(const Input *in)
     fx_tick(DT);
     audio_tick(DT);
     camera_update(in, DT);
-    if(demo_active&&(in->hit&BTN_USE)&&placement_active())survive_interact();
+    if(demo_active&&(in->hit&BTN_USE))survive_interact();
     day_hours += DT / 60.0f;
     if (day_hours >= 24) day_hours -= 24;
     game_s += DT;
@@ -292,7 +292,7 @@ static void frame(void)
     last_held = now.held;
     hud_input(&now);
     if (demo_active && ui_screen == UI_LOOT) {
-        loot_take_all();
+        // Demo never bulk-loots a dialog.
         ui_screen = UI_NONE;
         loot_ci = -1;
     }
@@ -460,7 +460,8 @@ int main(int argc, char **argv)
             else {c->handbrake=true;c->door_open[0]=true;c->door_angle[0]=1.22f;c->trunk_open=true;c->trunk_angle=1.35f;}
 
         }
-        bool placement_test=play&&!strcmp(script,"placement");
+        bool loop_test=play&&!strcmp(script,"loading");
+        bool placement_test=play&&(!strcmp(script,"placement")||loop_test);
         int placement_test_frames=0,placement_look_ticks=0;
         if(placement_test){
             if(sv.home_car<0)return 2;
@@ -474,6 +475,7 @@ int main(int argc, char **argv)
             extern float cam_yaw,cam_pitch;cam_yaw=atan2f(d.x,d.z)+1.0f;cam_pitch=-.1f;
             world_stream_all();demo_active=true;survive_demo_placement_fixture();
             camera_update(&(Input){0},DT);
+            if(loop_test){c->trunk_open=false;c->trunk_angle=0;demo_reset();}
         }
         if (t_hours >= 0) day_hours = t_hours;
         if (t_km > 0 && sv.home_car >= 0) {
@@ -517,12 +519,12 @@ int main(int argc, char **argv)
                         (void)off;
                     }
                 } else if(placement_test){
-                    if(!survive_demo_placement_commits())survive_demo_store(sv.home_car,0,&in);
+                    if(!survive_demo_placement_commits()){if(loop_test)in=demo_control();else survive_demo_store(sv.home_car,0,&in);}
                     if(fabsf(in.lx)+fabsf(in.ly)>.001f)placement_look_ticks++;
                 } else if (!strcmp(script, "demo")) {
                     demo_active = true;
                     if (f == 0) demo_reset();
-                    if (ui_screen == UI_LOOT) { loot_take_all(); ui_screen = UI_NONE; loot_ci = -1; }
+                    if (ui_screen == UI_LOOT) { ui_screen = UI_NONE; loot_ci = -1; }
                     in = demo_control();
                 } else if (!strcmp(script, "walk")) {
                     in.my = f > 60 ? 0.8f : 0;
@@ -545,8 +547,8 @@ int main(int argc, char **argv)
         }
         if(placement_test){
             int count=0;for(int j=0;j<CARGO_SLOTS;j++)count+=cargo[j].n;
-            if(survive_demo_placement_commits()!=1||placement_test_frames<8||placement_look_ticks<10||pack[0].n!=0||count!=1){fprintf(stderr,"Placement regression failed: commits=%d previews=%d look=%d held=%d cargo=%d\n",survive_demo_placement_commits(),placement_test_frames,placement_look_ticks,pack[0].n,count);return 2;}
-            fprintf(stderr,"Placement regression PASS: %d preview frames and %d look ticks before one USE confirmation\n",placement_test_frames,placement_look_ticks);
+            if(survive_demo_placement_commits()!=1||placement_test_frames<8||placement_look_ticks<10||pack[0].n!=0||count!=1||(loop_test&&survive_demo_pickups()!=1)){fprintf(stderr,"Placement regression failed: commits=%d previews=%d look=%d held=%d cargo=%d\n",survive_demo_placement_commits(),placement_test_frames,placement_look_ticks,pack[0].n,count);return 2;}
+            fprintf(stderr,"Placement regression PASS: %d preview frames and %d look ticks before one USE confirmation; physical pickups=%d\n",placement_test_frames,placement_look_ticks,survive_demo_pickups());
             CloseWindow();return 0;
         }
         if(play && !strcmp(script,"inspect")) {
