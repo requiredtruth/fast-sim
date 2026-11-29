@@ -460,7 +460,8 @@ int main(int argc, char **argv)
             else {c->handbrake=true;c->door_open[0]=true;c->door_angle[0]=1.22f;c->trunk_open=true;c->trunk_angle=1.35f;}
 
         }
-        bool nav_test=play&&!strcmp(script,"navigation");
+        bool escape_test=play&&!strcmp(script,"escape");
+        bool nav_test=play&&(!strcmp(script,"navigation")||escape_test);
         Vector3 nav_goal={0};float nav_max_side=0;int nav_bad=0;
         if(nav_test){
             Car *c=&cars[sv.home_car];Ped *p=&peds[PLAYER];
@@ -468,7 +469,7 @@ int main(int argc, char **argv)
             c->pos.x=at.x;c->pos.z=at.z;c->pos.y=ground_y(at.x,at.z)+.7f;
             c->rot=QuaternionFromAxisAngle((Vector3){0,1,0},atan2f(d.x,d.z));c->vel=(Vector3){0};c->handbrake=true;
             float half=car_models[c->model].size.z*.5f;
-            p->pos=Vector3Transform((Vector3){0,0,-half-1.0f},car_matrix(c));p->pos.y=ground_y(p->pos.x,p->pos.z);p->vel=(Vector3){0};
+            p->pos=Vector3Transform((Vector3){0,0,-half-(escape_test?.37f:1.0f)},car_matrix(c));p->pos.y=ground_y(p->pos.x,p->pos.z);p->vel=(Vector3){0};
             nav_goal=Vector3Transform((Vector3){0,0,half+1.0f},car_matrix(c));nav_goal.y=ground_y(nav_goal.x,nav_goal.z);
             world_stream_all();demo_active=true;camera_update(&(Input){0},DT);
         }
@@ -564,7 +565,7 @@ int main(int argc, char **argv)
         if(nav_test){
             float left=Vector3Distance(peds[PLAYER].pos,nav_goal);
             if(left>.40f||nav_bad||nav_max_side<car_models[cars[sv.home_car].model].size.x*.5f+.30f){fprintf(stderr,"Navigation regression failed: distance=%.2f blocked=%d side=%.2f\n",left,nav_bad,nav_max_side);return 2;}
-            fprintf(stderr,"Navigation regression PASS: walked around car, no overlap, side=%.2f\n",nav_max_side);
+            fprintf(stderr,"Navigation regression PASS: %s, no overlap, side=%.2f\n",escape_test?"escaped safety margin and walked around car":"walked around car",nav_max_side);
         }
         if(placement_test){
             int count=0;for(int j=0;j<CARGO_SLOTS;j++)count+=cargo[j].n;

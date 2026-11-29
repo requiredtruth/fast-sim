@@ -516,7 +516,12 @@ static void player_foot(const Input *in, float dt)
     // Never let a collision push autoplay through another solid or across a
     // vehicle. Stop and let the route planner replan from the last safe step.
     if(demo_active&&blocked){
-        p->pos=before;p->vel.x=p->vel.z=0;hv.x=hv.z=0;hs=0;
+        Vector3 attempt=Vector3Add(before,(Vector3){hv.x*dt,0,hv.z*dt});
+        // If a moving object already overlaps us, permit only a small step
+        // that REDUCES penetration. Never apply the potentially large push.
+        float a=demo_nav_penetration(before,.35f),b=demo_nav_penetration(attempt,.35f);
+        if(a>.001f&&b<a-.0001f)p->pos=attempt;
+        else{p->pos=before;p->vel.x=p->vel.z=0;hv.x=hv.z=0;hs=0;}
     }
 
     if ((in->hit & BTN_JUMP) && v->grounded && !v->crouch && !water) {

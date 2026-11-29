@@ -2164,6 +2164,7 @@ void world_rebase(Vector3 d)
     combat_shift(d);
     raiders_shift(d);
     camera_shift(d);
+    demo_nav_shift(d);
     if (sv.camp_on) sv.camp_p = Vector3Subtract(sv.camp_p, d);
 }
 

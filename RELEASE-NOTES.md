@@ -1,3 +1,10 @@
+# Long Road v2.6.7 — Escape stalled navigation
+
+- Explicit short-step recovery from inflated-clearance deadlocks, with true pedestrian-width path fallback and monotonic penetration reduction if a moving obstacle overlaps the character. No collision-push teleport.
+- Bounded retries for blocked initial loot, loading positions, and driver's door approaches; alternate approach positions before leaving an inaccessible target. Lock scavenging target to avoid oscillating between nearest containers.
+- Rebase cached navigation when the world origin shifts.
+- New release regression starts within the planner's clearance margin and requires a successful escape and route around the parked vehicle without overlap. Existing navigation, pickup and placement tests retained.
+
 # Long Road v2.6.6 — Physical pedestrian navigation
 
 - Bounded A* routes with body-width clearance for world geometry and oriented vehicle footprints. Cache waypoints and replan for moving obstructions or stalled progress. Smooth only collision-free segments, with no diagonal corner cutting.

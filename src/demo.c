@@ -32,12 +32,15 @@ static bool nav_failed;
 static int approach_variant;
 static Vector3 approach_goal;
 static bool approach_ready;
+static int start_variant,return_variant,retreat_attempt,load_variant;
+static float start_attempt_until,return_attempt_until,retreat_until;
+static Vector3 retreat_goal;
 
 const char *demo_status(void) { return status ? status : "DEMO  /  GETTING READY"; }
 
 void demo_reset(void)
 {
-    nav_reset();approach_variant=0;approach_ready=false;
+    nav_reset();approach_variant=0;approach_ready=false;start_variant=return_variant=retreat_attempt=load_variant=0;start_attempt_until=game_s+7;return_attempt_until=retreat_until=0;
     road_until = game_s + 7;
     wait_until = 0;
     stuck = reverse_until = 0;
@@ -220,26 +223,33 @@ static struct {
     float cost[NAV_N],score[NAV_N];
     int parent[NAV_N],heap[NAV_N],index[NAV_N];
     bool active;
+    float radius;
+    int failures;
+    Vector3 escape;
+    float escape_until;
 } nav;
-static void nav_reset(void){nav.active=false;nav.count=nav.next=0;nav.retry=0;nav_failed=false;nav.progress_at=game_s;}
+static void nav_reset(void){nav.active=false;nav.count=nav.next=0;nav.retry=0;nav_failed=false;nav.progress_at=game_s;nav.radius=NAV_CLEAR;nav.failures=0;nav.escape_until=0;}
 static Vector3 nav_ground(Vector3 p){p.y=ground_y(p.x,p.z);return p;}
-bool demo_nav_clear(Vector3 p,float radius){
-    p=nav_ground(p);Vector3 q=p;
-    if(world_push(&q,radius,1.75f)||cars_push(&q,radius))return false;
-    return !is_water(p.x,p.z);
+float demo_nav_penetration(Vector3 p,float radius){
+    Vector3 q=p;float sum=0;
+    for(int i=0;i<2;i++){
+        Vector3 a=q;world_push(&q,radius,1.75f);sum+=distance(a,q);
+        a=q;cars_push(&q,radius);sum+=distance(a,q);
+    }return sum;
 }
+bool demo_nav_clear(Vector3 p,float radius){p=nav_ground(p);return demo_nav_penetration(p,radius)<.001f&&!is_water(p.x,p.z);}
 static bool nav_segment(Vector3 a,Vector3 b){
     float n=distance(a,b);int steps=(int)ceilf(n/.22f);if(steps<1)steps=1;
     float y=ground_y(a.x,a.z);
     for(int k=1;k<=steps;k++){
         Vector3 p=nav_ground(Vector3Lerp(a,b,(float)k/steps));
-        if(fabsf(p.y-y)>.38f||!demo_nav_clear(p,NAV_CLEAR))return false;
+        if(fabsf(p.y-y)>.38f||!demo_nav_clear(p,nav.radius))return false;
         y=p.y;
     }return true;
 }
 static Vector3 nav_point(int i){return nav_ground((Vector3){nav.origin.x+(i%NAV_W)*NAV_STEP,0,nav.origin.z+(i/NAV_W)*NAV_STEP});}
 static bool nav_cell(int i){
-    if(!nav.cells[i])nav.cells[i]=demo_nav_clear(nav_point(i),NAV_CLEAR)?1:2;
+    if(!nav.cells[i])nav.cells[i]=demo_nav_clear(nav_point(i),nav.radius)?1:2;
     return nav.cells[i]==1;
 }
 static void nav_swap(int a,int b){int t=nav.heap[a];nav.heap[a]=nav.heap[b];nav.heap[b]=t;nav.index[nav.heap[a]]=a;nav.index[nav.heap[b]]=b;}
@@ -259,7 +269,7 @@ static bool nav_plan(Vector3 from,Vector3 requested){
     nav.progress_pos=from;nav.progress_at=game_s;nav.retry=game_s+.8f;
     Vector3 target=requested;float total=distance(from,target);
     if(total>18)target=Vector3Lerp(from,target,18/total);
-    if(demo_nav_clear(target,NAV_CLEAR)&&nav_segment(from,target)){nav.way[nav.count++]=target;return true;}
+    if(demo_nav_clear(target,nav.radius)&&nav_segment(from,target)){nav.way[nav.count++]=target;return true;}
     Vector3 center=Vector3Lerp(from,target,.5f);
     nav.origin=(Vector3){center.x-(NAV_W/2)*NAV_STEP,0,center.z-(NAV_W/2)*NAV_STEP};
     memset(nav.cells,0,sizeof nav.cells);memset(nav.closed,0,sizeof nav.closed);nav.heap_n=0;nav.expansions=0;
@@ -293,7 +303,7 @@ static bool nav_plan(Vector3 from,Vector3 requested){
     // Only accept a near-goal endpoint if it is genuinely within interaction
     // distance. Never march toward an unreachable pillar or wall.
     bool exact=end>=0;
-    if(end<0&&near_d<=.55f)end=near;
+    if(end<0&&near_d<=.35f)end=near;
     if(end<0){nav_failed=true;return false;}
     static int chain[NAV_N];int n=0;for(int i=end;i>=0&&n<NAV_N;i=nav.parent[i])chain[n++]=i;
     Vector3 at=from;
@@ -309,31 +319,80 @@ static bool nav_plan(Vector3 from,Vector3 requested){
     if(!nav.count){nav_failed=true;return false;}
     return true;
 }
-static Input walk_to(Ped *p,Vector3 target){
-    if(distance(p->pos,target)<.20f)return (Input){0};
-    bool changed=!nav.active||distance(nav.goal,target)>.42f;
-    if(changed||(nav.next>=nav.count&&game_s>=nav.retry)){
-        if(!nav_plan(p->pos,target))return (Input){0};
-    }
-    if(nav.next>=nav.count)return (Input){0};
-    if(distance(p->pos,nav.progress_pos)>.25f){nav.progress_pos=p->pos;nav.progress_at=game_s;}
-    if(game_s-nav.progress_at>1.4f){
-        if(game_s<nav.retry)return (Input){0};
-        if(!nav_plan(p->pos,target))return (Input){0};
-    }
-    while(nav.next<nav.count&&distance(p->pos,nav.way[nav.next])<.19f)nav.next++;
-    if(nav.next>=nav.count)return (Input){0};
-    Vector3 wp=nav.way[nav.next];
-    // Recheck the actual next step so a moving car invalidates a cached route.
-    float d=distance(p->pos,wp);
-    Vector3 ahead=Vector3Lerp(p->pos,wp,fminf(1,.42f/fmaxf(d,.001f)));
-    if(!nav_segment(p->pos,ahead)){nav.count=nav.next=0;nav.retry=game_s+.18f;nav_failed=true;return (Input){0};}
-    float yaw=atan2f(wp.x-p->pos.x,wp.z-p->pos.z),turn=angle_delta(yaw,cam_yaw);
-    // Slow before corners/doorways; do not run into the collision resolver.
-    float mag=Clamp(d*1.4f,.16f,.56f);
-    if(nav.next+1<nav.count&&d>1.0f)mag=.67f;
+static Input nav_motion(Vector3 from,Vector3 wp,float mag){
+    float yaw=atan2f(wp.x-from.x,wp.z-from.z),turn=angle_delta(yaw,cam_yaw);
     return (Input){.mx=-sinf(turn)*mag,.my=cosf(turn)*mag,.lx=-Clamp(turn*.12f,-.035f,.035f)};
 }
+static bool nav_escape_segment(Vector3 from,Vector3 to){
+    float d=distance(from,to);int n=(int)ceilf(d/.06f);if(n<1)n=1;
+    float old=demo_nav_penetration(nav_ground(from),.35f),y=ground_y(from.x,from.z);
+    for(int j=1;j<=n;j++){
+        Vector3 q=nav_ground(Vector3Lerp(from,to,(float)j/n));float pen=demo_nav_penetration(q,.35f);
+        if(is_water(q.x,q.z)||fabsf(q.y-y)>.35f||pen>old+.0005f)return false;
+        old=pen;y=q.y;
+    }return true;
+}
+static bool nav_find_escape(Vector3 from,Vector3 target,Vector3 *out){
+    // A character inside the planner's safety margin must be able to step
+    // out at its real collision width. Search all directions, not just ahead.
+    float old=demo_nav_penetration(nav_ground(from),NAV_CLEAR),best=1e9f;
+    for(int ring=1;ring<=3;ring++)for(int i=0;i<24;i++){
+        float a=i*PI/12;Vector3 q=nav_ground(Vector3Add(from,(Vector3){sinf(a)*ring*.32f,0,cosf(a)*ring*.32f}));
+        if(!nav_escape_segment(from,q))continue;
+        float pen=demo_nav_penetration(q,NAV_CLEAR);
+        if(old>.002f&&pen>=old-.002f)continue;
+        if(old<=.002f&&!demo_nav_clear(q,.35f))continue;
+        float score=pen*40+distance(q,target)*.25f+ring*.12f;
+        if(score<best){best=score;*out=q;}
+    }return best<1e9f;
+}
+static Input walk_to(Ped *p,Vector3 target){
+    if(distance(p->pos,target)<.20f){nav_failed=false;return (Input){0};}
+    bool changed=!nav.active||distance(nav.goal,target)>.42f;
+    if(changed){nav_reset();nav.goal=target;nav.active=true;}
+    if(nav.escape_until>game_s&&distance(p->pos,nav.escape)>.16f){
+        if(nav_escape_segment(p->pos,nav.escape))return nav_motion(p->pos,nav.escape,.43f);
+        nav.escape_until=0;
+    }
+    if(nav.escape_until>0){nav.escape_until=0;nav.count=nav.next=0;nav.retry=0;nav.radius=.355f;}
+    // Explicitly escape an inflated-clearance deadlock before running A*.
+    if(!demo_nav_clear(p->pos,nav.radius)){
+        if(nav_find_escape(p->pos,target,&nav.escape)){
+            nav.escape_until=game_s+2.0f;nav.count=nav.next=0;nav_failed=false;
+            return nav_motion(p->pos,nav.escape,.43f);
+        }
+        nav.radius=.355f;
+    }
+    if(distance(p->pos,nav.progress_pos)>.20f){nav.progress_pos=p->pos;nav.progress_at=game_s;}
+    if(nav.next<nav.count&&game_s-nav.progress_at>1.5f){
+        nav.count=nav.next=0;nav.retry=0;nav.failures++;nav.radius=.355f;
+    }
+    if(nav.next>=nav.count){
+        if(game_s<nav.retry)return (Input){0};
+        nav.radius=nav.failures? .355f:NAV_CLEAR;
+        if(!nav_plan(p->pos,target)){
+            nav.failures++;
+            if(nav.failures==1){nav.radius=.355f;nav.retry=0;nav_failed=false;return (Input){0};}
+            // Give the task state machine a terminal failure, not endless replans.
+            nav_failed=true;nav.retry=game_s+.15f;
+            return (Input){0};
+        }
+    }
+    while(nav.next<nav.count&&distance(p->pos,nav.way[nav.next])<.19f)nav.next++;
+    if(nav.next>=nav.count){if(distance(p->pos,target)>.42f){nav_failed=true;nav.retry=game_s+.15f;}return (Input){0};}
+    Vector3 wp=nav.way[nav.next];float d=distance(p->pos,wp);
+    Vector3 ahead=Vector3Lerp(p->pos,wp,fminf(1,.42f/fmaxf(d,.001f)));
+    if(!nav_segment(p->pos,ahead)){
+        nav.count=nav.next=0;nav.retry=game_s+.15f;nav.failures++;nav.radius=.355f;
+        if(nav.failures>=3)nav_failed=true;
+        return (Input){0};
+    }
+    nav_failed=false;
+    float mag=Clamp(d*1.4f,.16f,.56f);
+    if(nav.next+1<nav.count&&d>1.0f)mag=.67f;
+    return nav_motion(p->pos,wp,mag);
+}
+void demo_nav_shift(Vector3 d){nav_reset();approach_ready=false;retreat_goal=Vector3Subtract(retreat_goal,d);for(int i=0;i<trail_n;i++)trail[i]=Vector3Subtract(trail[i],d);}
 Input demo_nav_walk(Vector3 target){return walk_to(&peds[PLAYER],target);}
 static Vector3 driver_approach(int ci){
     Car *c=&cars[ci];const CarModel *m=&car_models[c->model];
@@ -360,22 +419,26 @@ Input demo_control(void)
     Input in = { 0 };
     Ped *p = &peds[PLAYER];
     Car *car = p->car >= 0 && p->state == PS_IN_CAR ? &cars[p->car] : NULL;
-    if (car){nav_reset();return drive(p, car);}
+    if (car){nav_reset();return_variant=0;return_attempt_until=0;retreat_until=0;return drive(p, car);}
     if (p->state == PS_ENTERING || p->state == PS_EXITING || p->state == PS_RAGDOLL) return in;
     if (search_ci >= 0) return in;
     if(survive_fluid_active()){status="DEMO  /  TRANSFERRING LIQUID - WAITING";return in;}
     if(survive_demo_pickups()>pick_baseline){
         pick_baseline=survive_demo_pickups();pickup_hold=game_s+.85f;
-        if(recovery_effect<0){load_mask|=1u<<hand_slot;batch_count++;if(initial_loading||batch_count>=3){load_slot=hand_slot;carry_until=game_s+1.15f;load_baseline=survive_demo_placement_commits();load_deadline=game_s+40;}}
+        if(recovery_effect<0){load_mask|=1u<<hand_slot;batch_count++;if(initial_loading||batch_count>=3){load_slot=hand_slot;carry_until=game_s+1.15f;load_baseline=survive_demo_placement_commits();load_deadline=game_s+40;load_variant=0;nav_reset();}}
         startup_loot=-1;
     }
     if(game_s<pickup_hold){status="DEMO  /  HOLDING PICKED-UP ITEM";return in;}
     if(startup_loot>=0&&game_s<load_deadline&&conts[startup_loot].used){
-        Vector3 q=conts[startup_loot].p;float d=distance(p->pos,q);status="DEMO  /  WALKING TO A LOOSE ITEM";
-        if(d>1.35f)return walk_to(p,q);
-        status="DEMO  /  LOOKING AT ITEM - PICK UP";survive_demo_collect(startup_loot,-1,&in);return in;
+        if(game_s>=start_attempt_until||(nav_failed&&game_s>=nav.retry)){start_variant++;start_attempt_until=game_s+5;approach_ready=false;nav_reset();}
+        if(start_variant<5){
+            Vector3 q=conts[startup_loot].p;float d=distance(p->pos,q);status="DEMO  /  WALKING TO A LOOSE ITEM";
+            if(start_variant){if(!approach_ready){approach_goal=loot_approach(startup_loot,start_variant,p->pos);approach_ready=true;}if(distance(p->pos,approach_goal)>.42f)return walk_to(p,approach_goal);}
+            else if(d>1.35f)return walk_to(p,q);
+            status="DEMO  /  LOOKING AT ITEM - PICK UP";survive_demo_collect(startup_loot,-1,&in);return in;
+        }
     }
-    if(startup_loot>=0){startup_loot=-1;initial_loading=false;}
+    if(startup_loot>=0){if(ntried<24)ntried++;tried[ntried-1]=conts[startup_loot].key;startup_loot=-1;initial_loading=false;approach_ready=false;nav_reset();returning=true;}
     if(load_slot>=0){
         if(survive_demo_placement_commits()>load_baseline||!pack[load_slot].n){
             if(!pack[load_slot].n)load_mask&=~(1u<<load_slot);
@@ -386,11 +449,15 @@ Input demo_control(void)
         if(game_s<carry_until){status="DEMO  /  HOLDING PICKED-UP ITEM";return in;}
         int home=sv.home_car;
         if(home>=0&&cars[home].used&&game_s<load_deadline&&recovery_effect<0){
-            Car *c=&cars[home];Vector3 rear=Vector3Transform((Vector3){0,0,-car_models[c->model].size.z*.5f-1.1f},car_matrix(c));
+            Car *c=&cars[home];
+            if(nav_failed&&game_s>=nav.retry){load_variant++;nav_reset();placement_cancel();}
+            if(load_variant>=5){load_deadline=game_s;return in;}
+            float x=load_variant?((load_variant%2)?1:-1)*((load_variant+1)/2)*.40f:0;
+            Vector3 rear=Vector3Transform((Vector3){x,0,-car_models[c->model].size.z*.5f-1.1f},car_matrix(c));
             if(distance(p->pos,rear)>.55f&&!placement_active()){status="DEMO  /  CARRYING ITEM TO TRUNK";return walk_to(p,rear);}
             if(survive_demo_store(home,load_slot,&in)){status=placement_active()?"DEMO  /  AIMING WIREFRAME - PLACE ITEM":"DEMO  /  OPENING HATCH";return in;}
         }
-        placement_cancel();load_slot=-1;load_mask=0;batch_count=0;initial_loading=false;road_until=game_s+50;
+        placement_cancel();load_slot=-1;load_mask=0;batch_count=0;initial_loading=false;road_until=game_s+50;returning=true;nav_reset();
     }
     if (recovery_effect>=0&&recovery_car>=0&&cars[recovery_car].used){
         Car *c=&cars[recovery_car];
@@ -400,7 +467,7 @@ Input demo_control(void)
     if (!placement_active() && supplies(p, NULL)) return in;
 
     if (!returning) {
-        int ci = nearby_supplies(p->pos, 56);
+        int ci = walking_to>=0&&walking_to<MAX_CONTS&&conts[walking_to].used?walking_to:nearby_supplies(p->pos,56);
         if (ci >= 0 && stops_left > 0) {
             if (walking_to != ci) {
                 walking_to = ci;
@@ -427,7 +494,7 @@ Input demo_control(void)
                     if(game_s<collect_deadline&&(c->kind==CT_PUMP||c->kind==CT_WELL)){if(survive_demo_fluid(ci,&in)){status="DEMO  /  AIMING AT LIQUID SOURCE";return in;}}
                     else if(game_s<collect_deadline){int action=survive_demo_collect(ci,recovery_effect,&in);if(action){status=action==2?"DEMO  /  PICKING UP AN ITEM":"DEMO  /  OPENING OR AIMING AT AN ITEM";if(action==2){collect_deadline=game_s+7;if(recovery_effect>=0){returning=true;walking_to=-1;}}return in;}}
                 }
-                if(approach_variant<5){approach_variant++;approach_ready=false;collect_target=-1;walk_deadline=game_s+20;nav_reset();return in;}
+                if(approach_variant<5){approach_variant++;approach_ready=false;collect_target=-1;walk_deadline=game_s+10;nav_reset();return in;}
                 if (ntried == 24) ntried = 0;
                 tried[ntried++] = c->key;
                 stops_left--;
@@ -457,7 +524,19 @@ Input demo_control(void)
             int full=0,store=-1;for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n){full++;int e=items[pack[j].item].effect;if(e!=E_DRINK&&e!=E_EAT&&e!=E_BATTERY&&e!=E_FUEL&&e!=E_ENGINE&&e!=E_WEAPON)store=j;}
             if(full==PACK_SLOTS&&store>=0){load_mask|=1u<<store;load_slot=store;load_baseline=survive_demo_placement_commits();load_deadline=game_s+32;carry_until=game_s+.6f;return in;}
         }
+        if(retreat_until>game_s){status="DEMO  /  STEPPING AWAY FROM OBSTACLE";if(distance(p->pos,retreat_goal)>.35f)return walk_to(p,retreat_goal);retreat_until=0;nav_reset();}
+        if(return_attempt_until<=0)return_attempt_until=game_s+14;
+        if((nav_failed&&game_s>=nav.retry)||game_s>=return_attempt_until){return_variant++;return_attempt_until=game_s+10;nav_reset();}
+        if(return_variant>=5){
+            return_variant=0;retreat_attempt++;return_attempt_until=game_s+14;
+            Vector3 road=road_at(road_s(p->pos)+4+(retreat_attempt%4)*3,NULL);
+            if(nav_find_escape(p->pos,road,&retreat_goal)){retreat_until=game_s+5;status="DEMO  /  BACKING AWAY TO REPLAN";return walk_to(p,retreat_goal);}
+            // If access to this vehicle is physically impossible, continue the trip on foot.
+            returning=false;stops_left=3;walking_to=-1;road_until=game_s+20;
+            return walk_to(p,road);
+        }
         Vector3 door=driver_approach(home);
+        if(return_variant){const CarModel *m=&car_models[c->model];float sign=m->seat.x>=0?1:-1;float off=((return_variant%2)?1:-1)*((return_variant+1)/2)*.45f;door=nav_ground(Vector3Transform((Vector3){sign*(m->size.x*.5f+.68f),0,m->seat.z+off},car_matrix(c)));}
         if(distance(p->pos,door)<.45f){in.hit=BTN_ENTER;nav_reset();}
         else in=walk_to(p,door);
         return in;
