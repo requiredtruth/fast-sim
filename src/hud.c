@@ -1428,10 +1428,13 @@ void hud_draw(int w, int h)
                 if (button(rect(W*.5f+9*S,H-53*S,126*S,39*S),"PAINT",true)) estate_paint();
             } else text("X RECLAIM   Z PAINT",W*.5f,H-60*S,14*S,SAND,1);
         }
-        if(placement_active()&&!demo_active){
-            text("Aim at a surface or open cargo bay",W*.5f,H-215*S,13*S,SAND,1);
-            if(button(rect(W*.5f-120*S,H-250*S,112*S,32*S),"ROTATE",true))placement_rotate();
-            if(button(rect(W*.5f+8*S,H-250*S,112*S,32*S),"CANCEL",true))placement_cancel();
+        if(placement_active()){
+            bool fits=placement_can_confirm();
+            text(fits?"GREEN - PLACE HERE":"RED - BLOCKED / AIM AT A SURFACE",W*.5f,H-215*S,15*S,fits?(Color){100,255,150,255}:DANGER,1);
+            if(!demo_active){
+                if(button(rect(W*.5f-120*S,H-250*S,112*S,32*S),"ROTATE",true))placement_rotate();
+                if(button(rect(W*.5f+8*S,H-250*S,112*S,32*S),"CANCEL",true))placement_cancel();
+            }
         }
         if (demo_active) {
             panel(rect(W * .5f - 170 * S, H - 214 * S, 340 * S, 38 * S), PANEL);

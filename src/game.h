@@ -447,6 +447,7 @@ bool survive_trunk_target(void);
 void placement_rotate(void);
 void placement_cancel(void);
 bool placement_active(void);
+bool placement_can_confirm(void);
 bool sleeping(void);
 extern float sleep_fade;
 extern float tune_hunger, tune_thirst, tune_fuel, tune_raiders, tune_loot, tune_cold;

@@ -1,3 +1,11 @@
+# Long Road v2.6.2 — Aimable vehicle placement
+
+- Move a full-size 3D placement preview continuously with your view; green outline for valid positions and red for invalid ones.
+- Rotate before confirming, cancel without losing the item, and use the exact selected cargo-floor position rather than a grid deposit.
+- Mesh-derived size and rotation checks reject overlap and out-of-bounds cargo. Saved items retain local position and rotation while the vehicle moves and after loading.
+- Autoplay now aims and displays the same placement preview before confirming, instead of depositing directly into a cargo slot.
+- Existing five-slot hotbar and dead-vehicle recovery retained.
+
 # Long Road v2.6.1 — Physical carry and demo recovery
 
 - Five high-contrast carry slots remain visible in manual play and autoplay.
