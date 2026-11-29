@@ -29,6 +29,9 @@ static float load_try_until,sort_try_until,care_until;
 static int sort_variant,care_cell,care_item,care_stage,build_baseline;
 static unsigned failed_load_mask;
 static bool care_due,built_camp;
+static uint64_t sort_skipped;
+static bool sort_resume;
+static float rv_entry_until;
 static Vector3 build_spot,build_stance;
 static int sort_cell,sort_budget,meal_recipe,meal_stage,meal_retrieve,meal_item;
 static float sort_until,meal_until,meal_ready,next_meal;
@@ -91,7 +94,7 @@ void demo_reset(void)
     walk_deadline = 0;
     startup_loot=survive_demo_start_loot();load_slot=-1;load_baseline=0;pick_baseline=0;load_deadline=game_s+35;carry_until=0;initial_loading=startup_loot>=0;load_mask=0;batch_count=0;pickup_hold=0;collect_target=-1;collect_deadline=0;
     starter_sort=sv.home_car>=0&&cars[sv.home_car].model==CAR_RV;sort_initial=starter_sort;sort_due=false;resume_loot=false;sort_cell=-1;sort_budget=7;sort_until=game_s+105;meal_recipe=-1;meal_stage=0;meal_retrieve=-1;meal_item=-1;meal_until=meal_ready=0;next_meal=game_s+30;resume_key=0;
-    load_try_until=sort_try_until=0;sort_variant=0;failed_load_mask=0;care_due=starter_sort;care_stage=0;care_cell=care_item=-1;built_camp=false;
+    load_try_until=sort_try_until=0;sort_variant=0;failed_load_mask=0;care_due=starter_sort;care_stage=0;care_cell=care_item=-1;built_camp=false;sort_skipped=0;sort_resume=false;rv_entry_until=0;
     status = "DEMO  /  PREPARING SUPPLIES";
 }
 
@@ -571,6 +574,36 @@ static Vector3 loot_approach(int ci,int variant,Vector3 from){
 static Vector3 rear_point(int ci){
     Car *c=&cars[ci];return nav_ground(Vector3Transform((Vector3){0,0,-car_models[c->model].size.z*.5f-1.1f},car_matrix(c)));
 }
+static Vector3 rv_local_point(int ci,float x,float z){
+    Car *c=&cars[ci];const CarModel *m=&car_models[c->model];return Vector3Transform((Vector3){x,m->trunk_center.y+.015f,z},car_matrix(c));
+}
+static bool rv_enter(Ped *p,int ci,Input *in){
+    if(cars[ci].model!=CAR_RV||ped_rv_inside()==ci){rv_entry_until=0;return false;}
+    if(ped_rv_busy())return true;
+    if(rv_entry_until<=0)rv_entry_until=game_s+13;
+    if(game_s>rv_entry_until)return false;
+    Vector3 q=rear_point(ci);status="DEMO  /  STEPPING INTO THE RV";
+    if(distance(p->pos,q)>.50f){*in=walk_to(p,q);return true;}
+    if(!cars[ci].trunk_open||cars[ci].trunk_angle<.85f){survive_demo_open_rv(ci,in);return true;}
+    if(ped_rv_target()==ci){in->hit|=BTN_ENTER;in->held|=BTN_ENTER;return true;}
+    return false;
+}
+static bool rv_leave(Ped *p,Input *in){
+    int ci=ped_rv_inside();if(ci<0)return ped_rv_busy();
+    const CarModel *m=&car_models[cars[ci].model];Vector3 q=rv_local_point(ci,0,m->trunk_center.z-m->trunk_depth*.5f+.23f);
+    status="DEMO  /  STEPPING OUT OF THE RV";
+    if(ped_rv_target()==ci){in->hit|=BTN_ENTER;in->held|=BTN_ENTER;return true;}
+    *in=nav_motion(p->pos,q,.52f);return true;
+}
+static bool rv_stance(Ped *p,int ci,int variant,Input *in){
+    if(ped_rv_inside()!=ci)return false;const CarModel *m=&car_models[cars[ci].model];
+    float lo=m->trunk_center.z-m->trunk_depth*.5f+.23f,hi=m->trunk_center.z+m->trunk_depth*.5f-.32f;
+    float z=variant==0?lo:variant==1?fminf(hi,lo+.70f):variant==2?fminf(hi,lo+1.40f):fminf(hi,lo+.35f);
+    float x=variant==3?.12f:0;Vector3 q=rv_local_point(ci,x,z);
+    if(distance(p->pos,q)<.20f)return false;
+    if(!survive_rv_walk_clear(ci,(Vector3){x,m->trunk_center.y+.015f,z}))return false;
+    *in=nav_motion(p->pos,q,.45f);return true;
+}
 static int choose_meal(void){
     for(int i=0;i<nrecipes;i++){Recipe *r=&recipes[i];if(!r->fire)continue;bool ok=true;
         for(int j=0;j<r->nin;j++)if(pack_count(r->in[j])<r->in_n[j])ok=false;
@@ -691,7 +724,8 @@ Input demo_control(void)
     }
     if(in_vehicle_last&&p->state!=PS_EXITING){in_vehicle_last=false;if(stop_until<game_s)stop_until=game_s+65;}
     if (p->state == PS_ENTERING || p->state == PS_EXITING || p->state == PS_RAGDOLL) return in;
-    if (search_ci >= 0) return in;
+    if (search_ci >= 0||ped_rv_busy()) return in;
+    if(ped_rv_inside()>=0&&load_slot<0&&!starter_sort){rv_leave(p,&in);return in;}
     if(survive_fluid_active()){status="DEMO  /  TRANSFERRING LIQUID - WAITING";return in;}
     if(survive_demo_pickups()>pick_baseline){
         pick_baseline=survive_demo_pickups();pickup_hold=game_s+.85f;failed_load_mask&=~(1u<<hand_slot);
@@ -700,6 +734,7 @@ Input demo_control(void)
         startup_loot=-1;
     }
     if(game_s<pickup_hold){status="DEMO  /  HOLDING PICKED-UP ITEM";return in;}
+    if(starter_sort&&sort_initial&&sv.home_car>=0&&cars[sv.home_car].used&&rv_enter(p,sv.home_car,&in))return in;
     if(!starter_sort&&startup_loot>=0&&game_s<load_deadline&&conts[startup_loot].used){
         if(game_s>=start_attempt_until||(nav_failed&&game_s>=nav.retry)){start_variant++;start_attempt_until=game_s+5;approach_ready=false;nav_reset();}
         if(start_variant<5){
@@ -716,20 +751,24 @@ Input demo_control(void)
             if(!pack[load_slot].n)load_mask&=~(1u<<load_slot);
             load_slot=organize_next(load_mask);
             if(load_slot>=0){load_baseline=survive_demo_placement_commits();carry_until=game_s+.65f;load_deadline=game_s+35;load_variant=0;return in;}
-            initial_loading=false;batch_count=0;returning=!resume_loot;resume_loot=false;wait_until=game_s+.65f;return in;
+            initial_loading=false;batch_count=0;returning=!resume_loot;
+            if(resume_loot&&sv.home_car>=0&&cars[sv.home_car].used&&cars[sv.home_car].model==CAR_RV){starter_sort=true;sort_initial=false;sort_resume=true;sort_skipped=0;sort_cell=-1;sort_budget=3;sort_until=game_s+30;sort_try_until=0;}
+            resume_loot=false;wait_until=game_s+.65f;return in;
         }
         if(game_s<carry_until){status="DEMO  /  HOLDING PICKED-UP ITEM";return in;}
         int home=sv.home_car;
         if(home>=0&&cars[home].used&&game_s<load_deadline&&recovery_effect<0){
             Car *c=&cars[home];
-            if(load_try_until<=0)load_try_until=game_s+12;
-            if((nav_failed&&game_s>=nav.retry)||game_s>load_try_until){load_variant++;load_try_until=game_s+12;nav_reset();placement_cancel();}
-            if(load_variant>=5){load_deadline=game_s;return in;}
+            if(c->model==CAR_RV&&ped_rv_inside()!=home&&rv_enter(p,home,&in))return in;
+            if(load_try_until<=0)load_try_until=game_s+7;
+            if((nav_failed&&game_s>=nav.retry)||game_s>load_try_until){load_variant++;load_try_until=game_s+7;nav_reset();placement_cancel();}
+            if(load_variant>=4){load_deadline=game_s;return in;}
             float x=load_variant?((load_variant%2)?1:-1)*((load_variant+1)/2)*.40f:0;
             Vector3 rear=Vector3Transform((Vector3){x,0,-car_models[c->model].size.z*.5f-1.1f},car_matrix(c));
-            if(distance(p->pos,rear)>.55f&&!placement_active()){status="DEMO  /  CARRYING ITEM TO TRUNK";return walk_to(p,rear);}
+            if(!placement_active()){if(ped_rv_inside()==home){if(rv_stance(p,home,load_variant,&in)){status="DEMO  /  REPOSITIONING INSIDE RV";return in;}}
+            else if(distance(p->pos,rear)>.55f){status="DEMO  /  CARRYING ITEM TO TRUNK";return walk_to(p,rear);}}
             if(survive_demo_store(home,load_slot,&in)){status=placement_active()?"DEMO  /  ALIGNING AND GROUPING ITEMS":"DEMO  /  OPENING HATCH";return in;}
-            load_variant++;load_try_until=game_s+12;nav_reset();placement_cancel();return in;
+            load_variant++;load_try_until=game_s+7;nav_reset();placement_cancel();return in;
         }
         // A bulky or obstructed object stays in the hotbar. Do not lose it or abandon the whole sorting job.
         placement_cancel();failed_load_mask|=1u<<load_slot;load_mask&=~(1u<<load_slot);load_slot=organize_next(load_mask);load_try_until=0;load_variant=0;nav_reset();
@@ -741,23 +780,28 @@ Input demo_control(void)
     if(starter_sort){
         int home=sv.home_car;
         if(home<0||game_s>=sort_until||sort_budget<=0){starter_sort=false;sort_cell=-1;returning=true;}
-        else if(sort_cell>=0&&sort_try_until>0&&game_s>sort_try_until){sort_variant++;sort_try_until=game_s+8;nav_reset();if(sort_variant>=3){sort_cell=-1;sort_budget--;sort_variant=0;starter_sort=false;returning=true;}return in;}
-        else if(sort_initial){sort_initial=false;load_mask|=stow_mask();load_slot=organize_next(load_mask);if(load_slot>=0){load_baseline=survive_demo_placement_commits();load_deadline=game_s+40;carry_until=game_s+.45f;load_variant=0;return in;}}
+        else if(sort_cell>=0&&sort_try_until>0&&game_s>sort_try_until){sort_variant++;sort_try_until=game_s+6;nav_reset();if(sort_variant>=3){sort_skipped|=UINT64_C(1)<<sort_cell;sort_cell=-1;sort_budget--;sort_variant=0;}return in;}
+        else if(sort_initial){sort_initial=false;sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+6;}
         else{
             if(sort_cell>=0&&!survive_demo_cargo_present(home,sort_cell)){
-                load_mask|=1u<<hand_slot;load_slot=hand_slot;load_baseline=survive_demo_placement_commits();load_deadline=game_s+25;carry_until=game_s+.7f;sort_cell=-1;sort_budget--;sort_variant=0;sort_try_until=0;return in;
+                failed_load_mask&=~(1u<<hand_slot);load_mask|=1u<<hand_slot;load_slot=hand_slot;load_baseline=survive_demo_placement_commits();load_deadline=game_s+25;carry_until=game_s+.7f;sort_cell=-1;sort_budget--;sort_variant=0;sort_try_until=0;return in;
             }
-            if(sort_cell<0){sort_cell=survive_demo_cargo_candidate(home,-1,true);sort_variant=0;sort_try_until=game_s+10;}
+            if(sort_cell<0){sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+6;}
             if(sort_cell>=0){
                 Vector3 q=rear_point(home);if(sort_variant){Car *c=&cars[home];q=nav_ground(Vector3Transform((Vector3){sort_variant==1?.62f:-.62f,0,-car_models[c->model].size.z*.5f-.75f},car_matrix(c)));}
                 status="DEMO  /  MOVING FURNITURE AND SORTING SUPPLIES";
-                if(distance(p->pos,q)>.42f)return walk_to(p,q);
+                if(ped_rv_inside()!=home&&rv_enter(p,home,&in))return in;
+                if(ped_rv_inside()==home){if(rv_stance(p,home,sort_variant,&in))return in;}
+                else if(distance(p->pos,q)>.42f)return walk_to(p,q);
                 if(survive_demo_retrieve(home,sort_cell,&in))return in;
                 sort_try_until=game_s;
             }
-            starter_sort=false;returning=true;sort_cell=-1;
+            if(sort_cell<0){unsigned m=stow_mask()&~failed_load_mask;load_mask|=m;load_slot=organize_next(load_mask);if(load_slot>=0){load_baseline=survive_demo_placement_commits();load_deadline=game_s+30;carry_until=game_s+.45f;load_variant=0;return in;}}
+            starter_sort=false;returning=!sort_resume;sort_resume=false;sort_cell=-1;
         }
-        if(!starter_sort&&startup_loot>=0){initial_loading=true;returning=false;load_deadline=game_s+30;start_attempt_until=game_s+6;start_variant=0;nav_reset();return in;}
+        if(!starter_sort&&startup_loot>=0){initial_loading=true;returning=false;load_deadline=game_s+35;start_attempt_until=game_s+8;start_variant=0;nav_reset();}
+        if(!starter_sort&&ped_rv_inside()>=0){rv_leave(p,&in);return in;}
+        if(!starter_sort&&startup_loot>=0)return in;
     }
     if (recovery_effect>=0&&recovery_car>=0&&cars[recovery_car].used){
         Car *c=&cars[recovery_car];
@@ -816,7 +860,7 @@ Input demo_control(void)
     }
     if(returning&&load_mask&&recovery_effect<0){load_slot=organize_next(load_mask);if(load_slot>=0){load_baseline=survive_demo_placement_commits();load_deadline=game_s+40;carry_until=game_s+.6f;load_variant=0;return in;}load_mask=0;batch_count=0;}
     int home = sv.home_car;
-    if(returning&&sort_due&&recovery_effect<0&&home>=0&&cars[home].used&&cars[home].model==CAR_RV){sort_due=false;starter_sort=true;sort_initial=false;sort_cell=-1;sort_budget=5;sort_until=game_s+65;sort_try_until=0;sort_variant=0;nav_reset();return in;}
+    if(returning&&sort_due&&recovery_effect<0&&home>=0&&cars[home].used&&cars[home].model==CAR_RV){sort_due=false;starter_sort=true;sort_initial=false;sort_cell=-1;sort_budget=5;sort_until=game_s+45;sort_try_until=0;sort_variant=0;sort_skipped=0;sort_resume=false;nav_reset();return in;}
     if(home>=0&&cars[home].used&&needed_part(&cars[home])>=0){
         bool have=false;int effect=needed_part(&cars[home]);for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&items[pack[j].item].effect==effect)have=true;
         if(!have){

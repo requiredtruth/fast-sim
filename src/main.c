@@ -525,6 +525,26 @@ int main(int argc, char **argv)
         }
         bool loop_test=play&&!strcmp(script,"loading");
         bool stack_test=play&&!strcmp(script,"stack");
+        bool interior_test=play&&!strcmp(script,"interior");
+        if(interior_test){
+            demo_active=true;new_game(seed?seed:42);start_play();
+            int ci=sv.home_car;Car *c=&cars[ci];Ped *p=&peds[PLAYER];const CarModel *m=&car_models[c->model];
+            survive_demo_placement_fixture();
+            c->vel=(Vector3){0};c->handbrake=true;c->trunk_open=true;c->trunk_angle=1.35f;
+            p->pos=Vector3Transform((Vector3){0,0,-m->size.z*.5f-1.1f},car_matrix(c));p->pos.y=ground_y(p->pos.x,p->pos.z);
+            extern float cam_yaw,cam_pitch;Vector3 fw=car_fwd(c);cam_yaw=atan2f(fw.x,fw.z);cam_pitch=0;
+            Input in={.hit=BTN_ENTER,.held=BTN_ENTER};peds_tick(&in,DT);
+            for(int j=0;j<75;j++)peds_tick(&(Input){0},DT);
+            if(ped_rv_inside()!=ci){fprintf(stderr,"RV entry regression failed\\n");return 2;}
+            Vector3 q=p->pos;for(int j=0;j<28;j++)peds_tick(&(Input){.my=.6f},DT);
+            if(Vector3Distance(p->pos,q)<.15f){fprintf(stderr,"RV interior movement failed\\n");return 2;}
+            for(int j=0;j<45;j++)peds_tick(&(Input){.my=-.6f},DT);
+            if(ped_rv_inside()==ci)peds_tick(&in,DT);
+            for(int j=0;j<75;j++)peds_tick(&(Input){0},DT);
+            if(ped_rv_inside()>=0||ped_rv_busy()){fprintf(stderr,"RV exit regression failed\\n");return 2;}
+            fprintf(stderr,"RV interior regression PASS: entered, walked and exited\\n");
+            camera_update(&(Input){0},DT);
+        }
         bool organize_test=play&&!strcmp(script,"organize");
         bool placement_test=play&&(!strcmp(script,"placement")||loop_test||stack_test||organize_test);
         if(organize_test){demo_active=true;new_game(seed?seed:42);start_play();}

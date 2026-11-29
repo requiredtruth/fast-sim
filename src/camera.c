@@ -53,7 +53,7 @@ static void foot_cam(const Input *in, float dt, Vector3 *pos, Vector3 *tgt, floa
     pivot_s.y += (head.y - pivot_s.y) * ky;
 
     aim_k += ((p->aiming ? 1 : 0) - aim_k) * (1 - expf(-9 * dt));
-    if (camera_first_person()) {
+    if (camera_first_person()||ped_rv_inside()>=0||ped_rv_busy()) {
         Vector3 dir = look_dir(cam_yaw, cam_pitch);
         *pos = Vector3Add(head, (Vector3){ 0, .07f, 0 });
         *tgt = Vector3Add(*pos, Vector3Scale(dir, 20));

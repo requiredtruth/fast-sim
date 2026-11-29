@@ -1,1 +1,1 @@
-Improved physical placement with ranked, collision-checked storage targets, clustered supplies, stable previews and bounded repositioning retries. Startup and periodic furniture/cargo organization, on-foot supply retrieval and maintenance, optional crafted campsite platform, and multi-stack RV regression testing.
+Walkable parked RV interior with rear-hatch entry and exit, cargo collision, furniture-first organization, clear center aisle, corner and shelf-top placement, faster failed-placement retries, and frequent sorting. Added interior regression testing.

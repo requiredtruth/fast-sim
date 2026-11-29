@@ -470,6 +470,10 @@ static void land(Ped *p, Priv *v)
 }
 
 static int roof_car=-1,ladder_car=-1;
+static int rv_inside=-1,rv_cross=-1;
+static bool rv_exiting;
+static float rv_cross_t;
+static Vector3 rv_start_local,rv_end_local;
 static float ladder_t;
 static bool ladder_down;
 static Vector3 ladder_start;
@@ -489,6 +493,49 @@ bool ped_ladder_use(int ci){
     if(ci<0||ci!=ped_ladder_target())return false;
     ladder_car=ci;ladder_down=roof_car==ci;ladder_t=0;ladder_start=peds[PLAYER].pos;roof_car=-1;
     return true;
+}
+int ped_rv_inside(void){return rv_inside>=0&&rv_inside<MAX_CARS&&cars[rv_inside].used&&cars[rv_inside].model==CAR_RV?rv_inside:-1;}
+bool ped_rv_busy(void){return rv_cross>=0;}
+int ped_rv_target(void){
+    Ped *p=&peds[PLAYER];if(p->car>=0||rv_cross>=0||ladder_car>=0||ped_roof_car()>=0||p->state==PS_DEAD||p->state==PS_RAGDOLL)return -1;
+    int inside=ped_rv_inside();
+    if(inside>=0){const CarModel *m=&car_models[cars[inside].model];Vector3 q=Vector3Transform(p->pos,MatrixInvert(car_matrix(&cars[inside])));return q.z<m->trunk_center.z-m->trunk_depth*.5f+.55f&&fabsf(q.x)<.6f?inside:-1;}
+    for(int i=0;i<MAX_CARS;i++)if(cars[i].used&&cars[i].model==CAR_RV&&cars[i].trunk_open&&cars[i].trunk_angle>.85f&&fabsf(car_speed(&cars[i]))<.5f){
+        const CarModel *m=&car_models[cars[i].model];Vector3 q=Vector3Transform(p->pos,MatrixInvert(car_matrix(&cars[i])));
+        if(fabsf(q.x)<.72f&&q.z< -m->size.z*.5f+.04f&&q.z> -m->size.z*.5f-1.65f&&fabsf(q.y-m->trunk_center.y)<1.65f)return i;
+    }return -1;
+}
+bool ped_rv_use(int ci){
+    if(ci<0||ci!=ped_rv_target())return false;
+    Car *c=&cars[ci];const CarModel *m=&car_models[c->model];Vector3 p=Vector3Transform(peds[PLAYER].pos,MatrixInvert(car_matrix(c)));
+    rv_exiting=ped_rv_inside()==ci;rv_start_local=p;
+    if(rv_exiting){rv_end_local=(Vector3){0,0,-m->size.z*.5f-1.12f};Vector3 w=Vector3Transform(rv_end_local,car_matrix(c));w.y=ground_y(w.x,w.z);rv_end_local=Vector3Transform(w,MatrixInvert(car_matrix(c)));}
+    else{rv_end_local=(Vector3){0,m->trunk_center.y+.015f,m->trunk_center.z-m->trunk_depth*.5f+.23f};if(!survive_rv_walk_clear(ci,rv_end_local))return false;}
+    rv_cross=ci;rv_cross_t=0;return true;
+}
+static bool player_rv(const Input *in,float dt){
+    Ped *p=&peds[PLAYER];Priv *v=&pv[PLAYER];
+    if(rv_cross>=0){
+        int ci=rv_cross;Car *c=&cars[ci];if(!c->used||fabsf(car_speed(c))>1){rv_cross=rv_inside=-1;return false;}
+        rv_cross_t=fminf(1,rv_cross_t+dt/.95f);Vector3 q=Vector3Lerp(rv_start_local,rv_end_local,rv_cross_t);
+        p->pos=Vector3Transform(q,car_matrix(c));p->vel=(Vector3){0};v->grounded=true;v->vy=0;v->speed=0;v->crouch=false;anim_to(PLAYER,A_INTERACT,0);
+        if(rv_cross_t>=1){rv_inside=rv_exiting?-1:ci;rv_cross=-1;}
+        return true;
+    }
+    int ci=ped_rv_inside();if(ci<0){if((in->hit&BTN_ENTER)&&ped_rv_target()>=0)return ped_rv_use(ped_rv_target());return false;}
+    Car *c=&cars[ci];const CarModel *m=&car_models[c->model];if(fabsf(car_speed(c))>1){rv_inside=-1;return false;}
+    Vector3 q=Vector3Transform(p->pos,MatrixInvert(car_matrix(c)));
+    if((in->hit&BTN_ENTER)&&ped_rv_target()==ci){ped_rv_use(ci);return true;}
+    Vector3 wish={sinf(cam_yaw)*in->my-cosf(cam_yaw)*in->mx,0,cosf(cam_yaw)*in->my+sinf(cam_yaw)*in->mx};
+    if(Vector3Length(wish)>1)wish=Vector3Normalize(wish);
+    Vector3 step=Vector3RotateByQuaternion(Vector3Scale(wish,1.65f*dt),QuaternionInvert(c->rot));
+    float lo=m->trunk_center.z-m->trunk_depth*.5f+.20f,hi=m->trunk_center.z+m->trunk_depth*.5f-.22f;
+    if(q.z+step.z<lo&&fabsf(q.x)<.55f&&c->trunk_open&&c->trunk_angle>.85f&&step.z<-.001f){ped_rv_use(ci);return true;}
+    Vector3 a=q;a.x=Clamp(q.x+step.x,-m->trunk_width*.5f+.20f,m->trunk_width*.5f-.20f);a.z=Clamp(q.z+step.z,lo,hi);a.y=m->trunk_center.y+.015f;
+    if(!survive_rv_walk_clear(ci,a)){a.x=q.x;if(!survive_rv_walk_clear(ci,a)){a.x=Clamp(q.x+step.x,-m->trunk_width*.5f+.20f,m->trunk_width*.5f-.20f);a.z=q.z;if(!survive_rv_walk_clear(ci,a))a=q;}}
+    p->pos=Vector3Transform(a,car_matrix(c));p->vel=(Vector3){0};v->grounded=true;v->vy=0;v->crouch=(in->held&BTN_CROUCH)!=0;v->speed=Vector3Distance(a,q)/fmaxf(dt,.001f);
+    if(v->speed>.05f)p->yaw=atan2f(wish.x,wish.z);
+    locomote(PLAYER,v->speed,false,false);return true;
 }
 static bool player_roof(const Input *in,float dt){
     Ped *p=&peds[PLAYER];Priv *v=&pv[PLAYER];
@@ -519,7 +566,7 @@ static void player_foot(const Input *in, float dt)
 {
     Ped *p = &peds[PLAYER];
     Priv *v = &pv[PLAYER];
-    if(player_roof(in,dt))return;
+    if(player_rv(in,dt)||player_roof(in,dt))return;
     bool water = is_water(p->pos.x, p->pos.z);
     bool armed = p->weapon != W_FIST;
     p->aiming = armed && weapon_reach == 0 && (in->held & BTN_AIM);
@@ -931,7 +978,7 @@ void peds_shift(Vector3 d)
 
 void player_init(void)
 {
-    roof_car=ladder_car=-1;ladder_t=0;
+    roof_car=ladder_car=rv_inside=rv_cross=-1;ladder_t=rv_cross_t=0;
     Ped *p = &peds[PLAYER];
     Vector3 pos = p->pos;
     float hp = p->health;

@@ -68,3 +68,6 @@ Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serializ
 
 ## v2.6.16
 - Ranked collision-aware cargo placement clusters like items and favors furniture against the sides. Camera alignment, rendered preview and normal USE confirmation remain required; failed placement changes stance or retains the object in hand. Startup loose furniture can be relocated; periodic sorting and physical supply retrieval for repairs/consumption are implemented. Optional construction uses a crafted floor panel and real ground placement. Full walkable living compartment, comprehensive functional appliances and extended autonomous gameplay verification remain open.
+
+## v2.6.17
+- Parked RV rear-hatch entry/exit and bounded interior walking with physical cargo collisions. Demo plans a clear central aisle, prioritizes moving misplaced furniture and grouping supplies on sides and accessible upper surfaces. Faster retry and skip policy, frequent sorting after collection batches. Shelf-top support is available; individual lower shelf compartments and full electrical appliances are not yet simulated. Added entry/walk/exit regression.
