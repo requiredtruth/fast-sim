@@ -1369,13 +1369,38 @@ void survive_demo_furnish_rv(int ci){
         cargo[j]=(Slot){ids[a],1};local_cargo_pos[ci][j]=q;local_cargo_yaw[ci][j]=0;local_cargo_placed[ci][j]=true;break;
     }
 }
+// Existing food is also eligible for a move into the fridge when space
+// actually remains. This avoids repeatedly relocating food in a full RV.
+static bool fridge_space_for(int ci,int cell,int fridge){
+    Slot *inv=car_items(ci);BoundingBox a=cargo_box(ci,fridge);Slot s=inv[cell];
+    const float levels[]={.08f,.39f,.70f};
+    for(int h=0;h<3;h++)for(int x=0;x<3;x++)for(int z=0;z<3;z++){
+        BoundingBox b=stack_bounds(s.item,s.n,1,0);
+        Vector3 q={a.min.x+(a.max.x-a.min.x)*(.25f+x*.25f),a.min.y+levels[h]+.006f-b.min.y,a.min.z+(a.max.z-a.min.z)*(.25f+z*.25f)};
+        b.min=Vector3Add(b.min,q);b.max=Vector3Add(b.max,q);
+        if(!fridge_contains(a,b))continue;
+        bool free=true;for(int k=0;k<CARGO_SLOTS;k++)if(k!=cell&&k!=fridge&&inv[k].n&&CheckCollisionBoxes(b,cargo_box(ci,k))){free=false;break;}
+        if(free)return true;
+    }return false;
+}
+bool survive_demo_layout_regression(void){
+    // Geometry-level assertions; the ordinary demo placement regressions
+    // continue to exercise the actual aiming and USE confirmation path.
+    BoundingBox fridge={{-.31f,0,-.28f},{.31f,1.04f,.28f}};
+    BoundingBox good={{-.06f,.396f,-.06f},{.06f,.55f,.06f}};
+    BoundingBox edge={{-.31f,.396f,-.06f},{-.19f,.55f,.06f}};
+    BoundingBox tall={{-.06f,.396f,-.06f},{.06f,.72f,.06f}};
+    int ci=sv.home_car,it=item_find("rv_chair");if(ci<0||it<0||cars[ci].model!=CAR_RV)return false;
+    Vector3 left=car_models[cars[ci].model].trunk_center,right=left;left.x-=.5f;right.x+=.5f;
+    return fridge_contains(fridge,good)&&!fridge_contains(fridge,edge)&&!fridge_contains(fridge,tall)&&furniture_alignment(ci,it,left,PI*.5f)>.9f&&furniture_alignment(ci,it,right,-PI*.5f)>.9f&&furniture_alignment(ci,it,right,PI*.5f)<-.9f;
+}
 static bool cargo_out_of_zone(int ci,int j){
     if(!local_cargo_placed[ci][j])return true;Slot s=car_items(ci)[j];int k=items[s.item].kind;Vector3 p=local_cargo_pos[ci][j];
     if(p.y>car_models[cars[ci].model].size.y)return false;
     if(cars[ci].model==CAR_RV&&cargo_group(s.item)==3){const CarModel *m=&car_models[cars[ci].model];if(p.z<m->trunk_center.z-m->trunk_depth*.18f)return true;}
     if(cars[ci].model==CAR_RV){BoundingBox b=cargo_box(ci,j);const CarModel *m=&car_models[cars[ci].model];if(b.min.x<.28f&&b.max.x>-.28f&&b.min.z<m->trunk_center.z+m->trunk_depth*.5f-.48f)return true;}
     if(wall_facing_furniture(s.item)&&furniture_alignment(ci,s.item,p,local_cargo_yaw[ci][j])<.75f)return true;
-    if(k==IK_FOOD||k==IK_DRINK){if(cars[ci].model==CAR_RV){Slot *inv=car_items(ci);BoundingBox b=cargo_box(ci,j);for(int n=0;n<CARGO_SLOTS;n++)if(inv[n].n&&local_cargo_placed[ci][n]&&fridge_cargo(inv[n].item)&&fridge_contains(cargo_box(ci,n),b))return false;}return p.x>.22f;}
+    if(k==IK_FOOD||k==IK_DRINK){if(cars[ci].model==CAR_RV){Slot *inv=car_items(ci);BoundingBox b=cargo_box(ci,j);for(int n=0;n<CARGO_SLOTS;n++)if(inv[n].n&&local_cargo_placed[ci][n]&&fridge_cargo(inv[n].item)&&fridge_contains(cargo_box(ci,n),b))return false;for(int n=0;n<CARGO_SLOTS;n++)if(inv[n].n&&local_cargo_placed[ci][n]&&fridge_cargo(inv[n].item)&&fridge_space_for(ci,j,n))return true;}return p.x>.22f;}
     if(k==IK_PART||k==IK_FUEL||k==IK_TOOL)return p.x<-.22f;
     if(cargo_group(s.item)==3){const CarModel *m=&car_models[cars[ci].model];return fabsf(p.x)<m->trunk_width*.20f;}
     return false;

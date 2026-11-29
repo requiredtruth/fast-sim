@@ -550,7 +550,7 @@ int main(int argc, char **argv)
         }
         bool organize_test=play&&!strcmp(script,"organize");
         bool placement_test=play&&(!strcmp(script,"placement")||loop_test||stack_test||organize_test);
-        if(organize_test){demo_active=true;new_game(seed?seed:42);start_play();}
+        if(organize_test){demo_active=true;new_game(seed?seed:42);start_play();if(!survive_demo_layout_regression()){fprintf(stderr,"RV layout regression failed\n");return 2;}fprintf(stderr,"RV layout regression PASS\n");}
         int placement_test_frames=0,placement_look_ticks=0;
         if(placement_test){
             if(sv.home_car<0)return 2;

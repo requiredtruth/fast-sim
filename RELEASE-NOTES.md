@@ -1,1 +1,3 @@
 RV furniture now considers all four orientations and favors backs against walls; stronger same-item clustering and physical open-front fridge shelf storage for food/drinks. Rounded procedural first-person and character hands, finger and nail details, beveled vehicle bumpers and grille slats. Eight louder shuffled original music arrangements with bass, different tempos and transposition. Added 6 reference-inspired item definitions; full mechanical parity remains pending.
+
+Existing food is now re-sorted into available fridge slots, with a geometry regression for both wall orientations and shelf bounds. Added rounded vehicle side mirrors and proper meshes for new shelf, counter and seat items.

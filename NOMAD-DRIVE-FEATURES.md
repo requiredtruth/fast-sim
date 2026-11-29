@@ -83,3 +83,7 @@ Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serializ
 
 ## v2.6.21
 - Four-way wall-facing furniture placement and stronger item grouping, physical food/drink shelf storage in an open-front RV refrigerator, eight shuffled original arrangements, rounded hand meshes and vehicle grille/bumpers. Added 6 reference-inspired definitions. No refrigeration, animated refrigerator door, or claim of complete 151-record functional parity yet.
+
+## v2.6.22
+- Move food already in the RV into available refrigerator shelf space; test wall-facing orientation and refrigerator bounds during the organization smoke test. Rounded side mirrors and procedural mesh mapping for additional furnishings.
+- Reference audit: the public 151-record demo list includes duplicate configuration labels (paint and seed base/variants), vehicles, and non-spawnable or unverified records. Existing equivalents cover the published food, drink, seed, kitchen, furnishing, entertainment, tool and many vehicle-part categories. Remaining gaps include separate base-template records, exact vehicle variants and functioning sockets for detachable body panels, powered appliances, locking chests and full mechanical effects. Do not claim one-to-one gameplay parity from item definitions alone.

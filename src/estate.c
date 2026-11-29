@@ -57,6 +57,7 @@ Mesh catalog_item_mesh(int item)
     static const char *const tools[]={"garden_hoe","watering_can","compost","hand_trowel"};
     for(int i=0;i<4;i++)if(!strcmp(id,tools[i]))return garden_tool_mesh[i];
     for(int i=0;i<14;i++)if(!strcmp(id,furniture_ids[i]))return furniture_mesh[i];
+    if(!strcmp(id,"rv_wall_shelf"))return furniture_mesh[8];if(!strcmp(id,"rv_kitchen_station"))return furniture_mesh[7];if(!strcmp(id,"rv_seat_02"))return furniture_mesh[0];
     if(!strncmp(id,"rv_plant_pot_",13))return furniture_mesh[11];if(!strncmp(id,"rv_lamp_",8))return furniture_mesh[12];
     const char *const decor_ids[]={"rv_rug","rv_curtain","rv_cushion","rv_kettle","rv_bowl","rv_book","rv_vase","rv_basket"};
     for(int i=0;i<8;i++){size_t n=strlen(decor_ids[i]);if(!strncmp(id,decor_ids[i],n)&&(id[n]==0||id[n]=='_'))return decor_mesh[i];}

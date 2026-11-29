@@ -571,7 +571,7 @@ static void build_car(int id, CarSpec s)
         if (s.style == 5 || s.style == 4 || s.style == 2 || s.style == 8) ty = yb - 0.05f;
         lamp(&m, sd * (W - 0.15f), ty, zr - 0.01f, 0.11f, 0.08f, 0.03f, TAIL);
         // mirror
-        if (s.style != 9) mb_box(&m, V3(sd * W - 0.02f + sd * 0.07f, yb - 0.02f, s.cab_z1 - 0.15f), V3(sd * W + 0.02f + sd * 0.17f, yb + 0.11f, s.cab_z1 - 0.06f), PAINT);
+        if (s.style != 9){float mx=sd*(W+.12f),mz=s.cab_z1-.105f;mb_ellipsoid(&m,V3(mx,yb+.045f,mz),V3(.09f,.073f,.055f),16,10,PAINT);mb_bevel(&m,V3(mx-.064f,yb-.005f,mz-.052f),V3(mx+.064f,yb+.095f,mz-.042f),.004f,CHROME);mb_cyl(&m,V3(sd*W,yb+.015f,mz),V3(mx,yb+.015f,mz),.018f,.018f,10,DARK,DARK,true);}
         // door seams
         // Door edges are now the actual movable panel boundaries.
     }
