@@ -1158,7 +1158,7 @@ static void stop_build(StopDesc *d)
             add_box(tx - 1.1f, 0, tz - 1.2f, tx + 1.1f, 1.2f, tz + 1.2f);
             cont_add(CT_BAG, V3(tx, 0, tz + 1.8f), 0);
         }
-        cont_add(CT_CRATE, V3(-6, 0, -6), 0);
+        furniture(CT_CRATE, V3(-6, 0, -6), 0);
         sbox(-6.5f, 0, -7.0f, -5.5f, 0.7f, -6.2f, M(L_WOOD, 0x9a7a50), M(L_WOOD, 0x9a7a50));
         for (int k = 0; k < 6; k++) pine(V3(rf(-20, 20), 0, rf(-22, -12)), rf(9, 14), d->biome == BIOME_SNOW);
         for (int k = -1; k <= 1; k += 2) solid(8 + k * 0.4f - 0.08f, 0, 9.5f - 0.08f, 8 + k * 0.4f + 0.08f, 2.4f, 9.5f + 0.08f, M(L_WOOD, 0x6a4a30), M(L_WOOD, 0x6a4a30));

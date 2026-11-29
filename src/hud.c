@@ -661,8 +661,10 @@ bool hud_touch_update(Input *in, int w, int h)
             t->ctl = ui_screen != UI_NONE ? TC_NONE : touch_hit(pos);
             if(ui_screen==UI_NONE&&!demo_active){
                 for(int j=0;j<PACK_SLOTS;j++)if(CheckCollisionPointRec(pos,hot_rect(j)))t->ctl=TC_HOT0+j;
-                if(!in_car&&CheckCollisionPointRec(pos,hand_action_rect(0)))t->ctl=TC_PLACE;
-                if(CheckCollisionPointRec(pos,hand_action_rect(1)))t->ctl=TC_HELD_USE;
+                if(pack[hand_slot].n>0){
+                    if(!in_car&&CheckCollisionPointRec(pos,hand_action_rect(0)))t->ctl=TC_PLACE;
+                    if(CheckCollisionPointRec(pos,hand_action_rect(1)))t->ctl=TC_HELD_USE;
+                }
                 if(t->ctl>=TC_HOT0&&t->ctl<=TC_HOT4)hand_select(t->ctl-TC_HOT0);
                 if(t->ctl==TC_PLACE)hand_place();
                 if(t->ctl==TC_HELD_USE)hand_use();
