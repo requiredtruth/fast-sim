@@ -1574,7 +1574,41 @@ static Mesh garden_tool(int k)
     return mb_upload(&m);
 }
 
-extern Mesh furniture_mesh[14],nomad_mesh[12];
+extern Mesh furniture_mesh[14],nomad_mesh[12],decor_mesh[8];
+static Mesh decor_model(int id){
+    MB m={0};RGBA fabric=rgba(0xd0c3ae,0),dark=rgba(0x544b43,0),cream=rgba(0xf2eee0,0),metal=rgba(0x99a2a6,0),wood=rgba(0xa98a65,0);
+    if(id==0){ // woven rug with edge stitching and raised bands
+        mb_bevel(&m,V3(-.28f,0,-.47f),V3(.28f,.018f,.47f),.005f,fabric);
+        for(int i=0;i<12;i++){float z=-.44f+i*.08f;mb_box(&m,V3(-.27f,.018f,z),V3(.27f,.022f,z+.015f),i%3==0?dark:wood);}
+        for(int x=0;x<18;x++){float a=-.26f+x*.03f;mb_box(&m,V3(a,0,-.51f),V3(a+.012f,.009f,-.46f),fabric);mb_box(&m,V3(a,0,.46f),V3(a+.012f,.009f,.51f),fabric);}
+    }else if(id==1){ // folded fabric curtain with rod and seams
+        for(int i=0;i<10;i++){float x=-.25f+i*.05f;mb_bevel(&m,V3(x,0,-.015f),V3(x+.046f,.54f,.025f+(i%2)*.02f),.008f,fabric);}
+        mb_cyl(&m,V3(-.29f,.56f,0),V3(.29f,.56f,0),.016f,.016f,12,metal,metal,true);
+    }else if(id==2){ // cushion
+        mb_bevel(&m,V3(-.17f,0,-.15f),V3(.17f,.12f,.15f),.047f,fabric);
+        mb_bevel(&m,V3(-.15f,.045f,-.145f),V3(.15f,.065f,.145f),.008f,cream);
+    }else if(id==3){ // kettle with lid, spout and arched handle
+        mb_ellipsoid(&m,V3(0,.10f,0),V3(.105f,.10f,.105f),16,10,metal);
+        mb_cyl(&m,V3(0,.17f,0),V3(0,.205f,0),.064f,.05f,16,metal,dark,true);
+        mb_cyl(&m,V3(.075f,.095f,0),V3(.18f,.17f,0),.034f,.016f,12,metal,metal,true);
+        for(int i=0;i<10;i++){float a=PI*i/10,b=PI*(i+1)/10;mb_cyl(&m,V3(cosf(a)*.10f,.14f+sinf(a)*.11f,0),V3(cosf(b)*.10f,.14f+sinf(b)*.11f,0),.012f,.012f,8,dark,dark,true);}
+    }else if(id==4){ // glazed ceramic bowl
+        mb_cyl(&m,V3(0,0,0),V3(0,.075f,0),.075f,.13f,24,cream,cream,true);
+        mb_cyl(&m,V3(0,.074f,0),V3(0,.080f,0),.13f,.13f,24,metal,cream,true);
+    }else if(id==5){ // book and pages
+        mb_bevel(&m,V3(-.10f,0,-.14f),V3(.10f,.032f,.14f),.004f,dark);
+        mb_box(&m,V3(-.092f,.006f,-.132f),V3(.098f,.026f,.132f),cream);
+        mb_box(&m,V3(-.102f,0,-.14f),V3(-.089f,.032f,.14f),wood);
+        mb_box(&m,V3(-.065f,.032f,-.09f),V3(.065f,.034f,.06f),fabric);
+    }else if(id==6){ // tall vase
+        mb_ellipsoid(&m,V3(0,.105f,0),V3(.082f,.105f,.082f),16,10,cream);
+        mb_cyl(&m,V3(0,.17f,0),V3(0,.25f,0),.042f,.055f,18,cream,metal,true);
+    }else{ // woven basket with bands and handles
+        mb_bevel(&m,V3(-.16f,0,-.12f),V3(.16f,.17f,.12f),.024f,wood);
+        for(int j=0;j<5;j++){float y=.022f+j*.03f;mb_box(&m,V3(-.15f,y,-.124f),V3(.15f,y+.009f,-.119f),dark);mb_box(&m,V3(-.15f,y,.119f),V3(.15f,y+.009f,.124f),dark);}
+        for(int s=-1;s<=1;s+=2)mb_box(&m,V3(s*.15f-.012f,.12f,-.055f),V3(s*.15f+.012f,.21f,.055f),fabric);
+    }return mb_upload(&m);
+}
 static Mesh nomad_object(int id){
     MB m={0};RGBA metal=rgba(0x909c9c,0),dark=rgba(0x323b3c,0),cream=rgba(0xe6dfca,0),wood=rgba(0x987252,0),leaf=rgba(0x589459,0),blue=rgba(0x244d78,0);
     if(id==0||id==2||id==4){float h=id==0?.11f:id==2?.24f:.35f,r=id==0?.054f:id==2?.11f:.19f;mb_cyl(&m,V3(0,0,0),V3(0,h,0),r*.82f,r,20,id==0?cream:metal,dark,true);mb_box(&m,V3(r,.035f,-.025f),V3(r+.045f,h*.8f,.025f),dark);}
@@ -1633,6 +1667,7 @@ static void sandbox_meshes(void)
     estate_cube=mb_upload(&m);
     for(int i=0;i<14;i++)furniture_mesh[i]=furniture_model(i);
     for(int i=0;i<12;i++)nomad_mesh[i]=nomad_object(i);
+    for(int i=0;i<8;i++)decor_mesh[i]=decor_model(i);
     for(int i=0;i<garment_count;i++){
         Garment *g=&garments[i];
         m=(MB){.skin=true}; garment_geometry(&m,g); g->worn=mb_upload(&m);

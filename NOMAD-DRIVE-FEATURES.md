@@ -77,3 +77,6 @@ Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serializ
 
 ## v2.6.19
 - Shorter stop cooldown, expanded discovery radius and scavenging budget, no whole-site veto, renewed cargo sorting, deliberate aimed hatch closing, slower obstacle-aware merging and revised failed-turn handling. Four procedural road arrangements and 16 furnishing color variants. Full reference parity and physical appliance functions remain unverified.
+
+## v2.6.20
+- Eight detailed procedural decoration mesh families, 10 additional original collectible variants, and correct planter/lamp variant meshes. Small decor uses non-furniture cargo grouping. Failed maneuvers are remembered at the starting pose; timed-out organization resumes the interrupted search. Full appliance functions and exact reference item parity remain pending.

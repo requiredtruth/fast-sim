@@ -17,7 +17,8 @@ static float drive_last_progress;
 static float maneuver_until,maneuver_steer,maneuver_direction,road_best_s;
 static int maneuver_count;
 static float maneuver_length,maneuver_travel,maneuver_moved_at,route_retry_at,progress_anchor;
-static Vector3 maneuver_pos;
+static Vector3 maneuver_pos,maneuver_start;
+static float maneuver_start_yaw;
 static struct {double x,z;float yaw,steer,dir,until;} bad_turn[24];
 static int bad_turn_next;
 static bool escape_route;
@@ -273,8 +274,8 @@ static float turn_penalty(Vector3 p,float yaw,float steer,float dir){
     return cost;
 }
 static void remember_turn(Car *car){
-    Vector3 f=car_fwd(car);int i=bad_turn_next++%24;
-    bad_turn[i].x=car->pos.x+world_ox;bad_turn[i].z=car->pos.z+world_oz;bad_turn[i].yaw=atan2f(f.x,f.z);
+    (void)car;int i=bad_turn_next++%24;
+    bad_turn[i].x=maneuver_start.x+world_ox;bad_turn[i].z=maneuver_start.z+world_oz;bad_turn[i].yaw=maneuver_start_yaw;
     bad_turn[i].steer=maneuver_steer;bad_turn[i].dir=maneuver_direction;bad_turn[i].until=game_s+90;
 }
 typedef struct{Vector3 p;float yaw,pen,cost,first_steer,first_dir,first_length,score;} DriveNode;
@@ -398,7 +399,7 @@ static Input drive(Ped *p, Car *car)
         stuck=0;float st=0,sg=1,len=0;
         if(maneuver_count>0&&maneuver_count%3==0){alternate_exit(car);aim=world_kind==WORLD_CITY?city_aim(car):highway_aim(car);}
         if(choose_maneuver(car,aim,&st,&sg,&len)){
-            maneuver_steer=st;maneuver_direction=sg;maneuver_length=len;maneuver_travel=0;maneuver_pos=car->pos;maneuver_moved_at=game_s;
+            maneuver_steer=st;maneuver_direction=sg;maneuver_length=len;maneuver_travel=0;maneuver_pos=maneuver_start=car->pos;Vector3 mf=car_fwd(car);maneuver_start_yaw=atan2f(mf.x,mf.z);maneuver_moved_at=game_s;
             maneuver_until=game_s+fminf(5.5f,1.8f+len/1.2f);maneuver_count++;
             in.mx=st;in.my=sg<0?-.60f:.68f;return in;
         }
@@ -606,7 +607,7 @@ static Input walk_to(Ped *p,Vector3 target){
     else if(d>1.65f)mag=.64f;
     return nav_motion(p->pos,wp,mag);
 }
-void demo_nav_shift(Vector3 d){maneuver_pos=Vector3Subtract(maneuver_pos,d);escape_goal=Vector3Subtract(escape_goal,d);nav_reset();approach_ready=false;meal_spot=Vector3Subtract(meal_spot,d);retreat_goal=Vector3Subtract(retreat_goal,d);for(int i=0;i<trail_n;i++)trail[i]=Vector3Subtract(trail[i],d);}
+void demo_nav_shift(Vector3 d){maneuver_pos=Vector3Subtract(maneuver_pos,d);maneuver_start=Vector3Subtract(maneuver_start,d);escape_goal=Vector3Subtract(escape_goal,d);nav_reset();approach_ready=false;meal_spot=Vector3Subtract(meal_spot,d);retreat_goal=Vector3Subtract(retreat_goal,d);for(int i=0;i<trail_n;i++)trail[i]=Vector3Subtract(trail[i],d);}
 Input demo_nav_walk(Vector3 target){return walk_to(&peds[PLAYER],target);}
 static Vector3 driver_approach(int ci){
     Car *c=&cars[ci];const CarModel *m=&car_models[c->model];
@@ -850,7 +851,7 @@ Input demo_control(void)
     // object and replacing it through the normal wireframe placement controls.
     if(starter_sort){
         int home=sv.home_car;
-        if(home<0||game_s>=sort_until||sort_budget<=0){starter_sort=false;sort_cell=-1;returning=true;}
+        if(home<0||game_s>=sort_until||sort_budget<=0){starter_sort=false;sort_cell=-1;returning=!sort_resume;sort_resume=false;}
         else if(sort_cell>=0&&sort_try_until>0&&game_s>sort_try_until){sort_variant++;sort_try_until=game_s+8;nav_reset();if(sort_variant>=3){sort_skipped|=UINT64_C(1)<<sort_cell;sort_cell=-1;sort_budget--;sort_variant=0;}return in;}
         else if(sort_initial){sort_initial=false;initial_inspected=ped_rv_inside()==home;sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+9;sort_pause_until=game_s+.45f;return in;}
         else{

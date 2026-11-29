@@ -1215,7 +1215,7 @@ int survive_demo_start_loot(void){
 // Autoplay emits normal mouse-look deltas and the USE button; it cannot write cargo.
 static int cargo_group(int it){
     Item *t=&items[it];const char *s=t->id;
-    if(!strncmp(s,"rv_",3)&&t->kind==IK_MAT)return 3;
+    if(!strncmp(s,"rv_",3)&&t->kind==IK_MAT&&strncmp(s,"rv_cushion",10)&&strncmp(s,"rv_kettle",9)&&strncmp(s,"rv_bowl",7)&&strncmp(s,"rv_book",7)&&strncmp(s,"rv_vase",7)&&strncmp(s,"rv_basket",9))return 3;
     if(t->kind==IK_FOOD||t->kind==IK_DRINK)return 0;
     if(t->kind==IK_PART||t->kind==IK_FUEL||t->kind==IK_TOOL)return 1;
     if(t->kind==IK_MED||t->kind==IK_TRADE)return 2;
