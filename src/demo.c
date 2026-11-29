@@ -16,6 +16,12 @@ static Vector3 drive_sample;
 static float drive_last_progress;
 static float maneuver_until,maneuver_steer,maneuver_direction,road_best_s;
 static int maneuver_count;
+static float maneuver_length,maneuver_travel,maneuver_moved_at,route_retry_at,progress_anchor;
+static Vector3 maneuver_pos;
+static struct {double x,z;float yaw,steer,dir,until;} bad_turn[24];
+static int bad_turn_next;
+static bool escape_route;
+static Vector3 escape_goal;
 static bool merge_active;
 static float merge_s;
 static float walk_best, walk_deadline;
@@ -31,6 +37,8 @@ static unsigned failed_load_mask;
 static bool care_due,built_camp;
 static uint64_t sort_skipped;
 static bool sort_resume;
+static bool initial_inspected;
+static float sort_pause_until;
 static float rv_entry_until;
 static Vector3 build_spot,build_stance;
 static int sort_cell,sort_budget,meal_recipe,meal_stage,meal_retrieve,meal_item;
@@ -82,7 +90,7 @@ void demo_reset(void)
     in_vehicle_last=departing=scout_blocked=false;depart_until=scout_until=stop_until=0;walking_key=0;
     road_until = game_s + 7;
     wait_until = 0;
-    stuck = reverse_until = 0;recovery_begin=recovery_cooldown=drive_sample_at=0;drive_attempts=0;blocked_car=-1;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=-1e9f;merge_active=false;
+    stuck = reverse_until = 0;recovery_begin=recovery_cooldown=drive_sample_at=0;drive_attempts=0;blocked_car=-1;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=-1e9f;merge_active=false;memset(bad_turn,0,sizeof bad_turn);bad_turn_next=0;escape_route=false;route_retry_at=0;progress_anchor=-1e9f;
     stops_left = 6;
     walking_to = city_lane = -1;
     returning = false;
@@ -94,7 +102,7 @@ void demo_reset(void)
     walk_deadline = 0;
     startup_loot=survive_demo_start_loot();load_slot=-1;load_baseline=0;pick_baseline=0;load_deadline=game_s+35;carry_until=0;initial_loading=startup_loot>=0;load_mask=0;batch_count=0;pickup_hold=0;collect_target=-1;collect_deadline=0;
     starter_sort=sv.home_car>=0&&cars[sv.home_car].model==CAR_RV;sort_initial=starter_sort;sort_due=false;resume_loot=false;sort_cell=-1;sort_budget=7;sort_until=game_s+105;meal_recipe=-1;meal_stage=0;meal_retrieve=-1;meal_item=-1;meal_until=meal_ready=0;next_meal=game_s+30;resume_key=0;
-    load_try_until=sort_try_until=0;sort_variant=0;failed_load_mask=0;care_due=starter_sort;care_stage=0;care_cell=care_item=-1;built_camp=false;sort_skipped=0;sort_resume=false;rv_entry_until=0;
+    load_try_until=sort_try_until=0;sort_variant=0;failed_load_mask=0;care_due=starter_sort;care_stage=0;care_cell=care_item=-1;built_camp=false;sort_skipped=0;sort_resume=false;rv_entry_until=0;initial_inspected=false;sort_pause_until=0;
     status = "DEMO  /  PREPARING SUPPLIES";
 }
 
@@ -194,6 +202,7 @@ static Vector3 highway_aim(const Car *car)
     if(fabsf(off)>5.8f&&!merge_active){merge_active=true;merge_s=s+18;}
     if(merge_active&&fabsf(off)<3.2f){merge_active=false;}
     if(merge_active&&s>merge_s-3)merge_s=s+15;
+    if(escape_route){if(distance(car->pos,escape_goal)<4)escape_route=false;else return escape_goal;}
     Vector3 aim = road_at(merge_active?merge_s:s+13+fminf(15,fabsf(car_speed(car))*.85f), &d);
     return Vector3Add(aim, (Vector3){ -d.z * 1.85f, 0, d.x * 1.85f });
 }
@@ -227,7 +236,11 @@ static float drive_clearance(Car *car,float angle,float limit,bool reverse){
     float best=limit;float hl=m->size.z*.5f,hw=m->size.x*.5f;
     for(int k=-1;k<=1;k++){
         Vector3 o=Vector3Add(car->pos,Vector3Add(Vector3Scale(d,hl-.18f),Vector3Scale(side,k*hw*.86f)));o.y=ground_y(o.x,o.z)+.95f;
-        Hit hit;if(world_ray(o,d,best,&hit))best=fminf(best,hit.t);
+        for(float a=0;a<best;a+=5){Vector3 q=Vector3Add(o,Vector3Scale(d,a));q.y=ground_y(q.x,q.z)+.95f;
+            float span=fminf(5,best-a);Vector3 end=Vector3Add(q,Vector3Scale(d,span));end.y=ground_y(end.x,end.z)+.95f;
+            Vector3 ray=Vector3Subtract(end,q);float len=Vector3Length(ray);Hit hit;
+            if(len>.01f&&world_ray(q,Vector3Scale(ray,1/len),len,&hit)){if(hit.n.y<.70f){best=fminf(best,a+hit.t);break;}}
+        }
     }
     for(int j=0;j<MAX_CARS;j++)if(cars[j].used&&&cars[j]!=car){
         Car *other=&cars[j];const CarModel *om=&car_models[other->model];Vector3 off=Vector3Subtract(other->pos,car->pos);
@@ -254,34 +267,69 @@ static float vehicle_overlap(Vector3 p,float yaw,const Car *car,const WBox *boxe
         float t=fminf(fminf(x,z),fminf(a,b));if(t>0)pen+=t;
     }return pen;
 }
-static bool choose_maneuver(Car *car,Vector3 target,float *steer,float *direction){
-    WBox boxes[256];int n=world_obox(car->pos,27,boxes,192);
-    for(int i=0;i<MAX_CARS&&n<256;i++)if(cars[i].used&&&cars[i]!=car&&distance(car->pos,cars[i].pos)<28){
+static float turn_penalty(Vector3 p,float yaw,float steer,float dir){
+    float cost=0;double x=p.x+world_ox,z=p.z+world_oz;
+    for(int i=0;i<24;i++)if(bad_turn[i].until>game_s&&hypot(x-bad_turn[i].x,z-bad_turn[i].z)<2.4&&fabsf(angle_delta(yaw,bad_turn[i].yaw))<.65f&&fabsf(steer-bad_turn[i].steer)<.25f&&dir==bad_turn[i].dir)cost+=35;
+    return cost;
+}
+static void remember_turn(Car *car){
+    Vector3 f=car_fwd(car);int i=bad_turn_next++%24;
+    bad_turn[i].x=car->pos.x+world_ox;bad_turn[i].z=car->pos.z+world_oz;bad_turn[i].yaw=atan2f(f.x,f.z);
+    bad_turn[i].steer=maneuver_steer;bad_turn[i].dir=maneuver_direction;bad_turn[i].until=game_s+90;
+}
+typedef struct{Vector3 p;float yaw,pen,cost,first_steer,first_dir,first_length,score;} DriveNode;
+static bool choose_maneuver(Car *car,Vector3 target,float *steer,float *direction,float *length){
+    WBox boxes[256];int n=world_obox(car->pos,36,boxes,192);
+    for(int i=0;i<MAX_CARS&&n<256;i++)if(cars[i].used&&&cars[i]!=car&&distance(car->pos,cars[i].pos)<36){
         Car *c=&cars[i];const CarModel *m=&car_models[c->model];Vector3 f=car_fwd(c);float a=atan2f(f.x,f.z);
         float gy=ground_y(c->pos.x,c->pos.z);boxes[n++]=(WBox){c->pos,m->size.x*.5f,m->size.z*.5f,gy,gy+m->size.y,{cosf(a),0,-sinf(a)},{sinf(a),0,cosf(a)}};
     }
     Vector3 f=car_fwd(car);float yaw=atan2f(f.x,f.z),start=vehicle_overlap(car->pos,yaw,car,boxes,n);
-    float best=1e9f;bool found=false;const float turns[]={0,-.48f,.48f,-1,1};
-    // Two-stage arcs allow backing into a clear space and then turning out.
-    for(int d=0;d<2;d++)for(int k=0;k<5;k++)for(int k2=0;k2<5;k2++){
-        float sign=d?-1:1,angle=yaw,old=start;Vector3 q=car->pos;bool valid=true;
-        for(int stage=0;stage<2&&valid;stage++)for(int j=0;j<8;j++){
-            float st=stage?turns[k2]:turns[k],sg=stage?1:sign;
-            angle-=st*sg*.5f*.14f;
-            q.x+=sinf(angle)*sg*.5f;q.z+=cosf(angle)*sg*.5f;
-            float pen=vehicle_overlap(q,angle,car,boxes,n);
-            if(pen>old+.035f||is_water(q.x,q.z)){valid=false;break;}old=pen;
+    const float turns[]={0,-.5f,.5f,-1,1};enum{BEAM=12};DriveNode beam[BEAM],next[BEAM];int nb=1;
+    beam[0]=(DriveNode){.p=car->pos,.yaw=yaw,.pen=start};
+    for(int depth=0;depth<3;depth++){
+        int nn=0;
+        for(int b=0;b<nb;b++)for(int d=0;d<2;d++)for(int k=0;k<5;k++)for(int l=0;l<2;l++){
+            DriveNode a=beam[b];float dir=d?-1:1,st=turns[k],len=l?5.0f:2.5f;bool valid=true;
+            if(depth==0){a.first_steer=st;a.first_dir=dir;a.first_length=len;a.cost+=turn_penalty(a.p,a.yaw,st,dir);}
+            if(a.cost>=35)continue;
+            float gy=ground_y(a.p.x,a.p.z);
+            for(int step=0;step<(int)(len*2);step++){
+                a.yaw-=st*dir*.5f*.23f;
+                a.p.x+=sinf(a.yaw)*dir*.5f;a.p.z+=cosf(a.yaw)*dir*.5f;
+                float pen=vehicle_overlap(a.p,a.yaw,car,boxes,n),y=ground_y(a.p.x,a.p.z);
+                if(pen>a.pen+.025f||is_water(a.p.x,a.p.z)||fabsf(y-gy)>.35f){valid=false;break;}a.pen=pen;gy=y;
+            }
+            if(!valid)continue;
+            float want=atan2f(target.x-a.p.x,target.z-a.p.z);
+            a.cost+=len*.16f+(d?1.8f:0)+fabsf(st)*.25f;
+            a.score=distance(a.p,target)+fabsf(angle_delta(want,a.yaw))*4+a.pen*40+a.cost;
+            // Penalize a plan that returns to the original position.
+            if(depth>0&&distance(a.p,car->pos)<1.6f)a.score+=12;
+            int at=nn;while(at>0&&next[at-1].score>a.score)at--;
+            if(at>=BEAM)continue;if(nn<BEAM)nn++;
+            for(int t=nn-1;t>at;t--)next[t]=next[t-1];next[at]=a;
         }
-        if(!valid)continue;
-        float want=atan2f(target.x-q.x,target.z-q.z);
-        float score=distance(q,target)+fabsf(angle_delta(want,angle))*5+old*30+(d?2.8f:0)+fabsf(turns[k])*.25f;
-        if(score<best){best=score;*steer=turns[k];*direction=sign;found=true;}
-    }return found;
+        if(!nn){if(depth==0)return false;break;}
+        memcpy(beam,next,nn*sizeof *beam);nb=nn;
+    }
+    *steer=beam[0].first_steer;*direction=beam[0].first_dir;*length=beam[0].first_length;return true;
 }
+static void alternate_exit(Car *car){
+    if(world_kind==WORLD_CITY){city_lane=-1;return;}
+    float s=road_s(car->pos);Vector3 d;
+    // Alternate merge points ahead AND behind, rather than making the same
+    // three-point turn toward an obstructed forward target.
+    const float offsets[]={-15,30,-30,46,-48,65};
+    float at=s+offsets[maneuver_count%6];Vector3 q=road_at(at,&d);
+    escape_goal=Vector3Add(q,(Vector3){-d.z*1.85f,0,d.x*1.85f});
+    escape_route=true;merge_active=true;merge_s=at;
+}
+
 static Input drive(Ped *p, Car *car)
 {
     Input in = { 0 };
-    if(blocked_car!=p->car){blocked_car=p->car;drive_attempts=0;recovery_begin=reverse_until=0;recovery_cooldown=0;drive_sample=car->pos;drive_sample_at=game_s;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=road_s(car->pos);merge_active=false;}
+    if(blocked_car!=p->car){blocked_car=p->car;drive_attempts=0;recovery_begin=reverse_until=0;recovery_cooldown=0;drive_sample=car->pos;drive_sample_at=game_s;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=road_s(car->pos);progress_anchor=road_best_s;merge_active=false;escape_route=false;route_retry_at=0;memset(bad_turn,0,sizeof bad_turn);}
     bool servicing = supplies(p, car);
     if (car_kmh(car) < 2 && servicing) { in.held = BTN_JUMP; return in; }
     int part=needed_part(car);
@@ -321,34 +369,42 @@ static Input drive(Ped *p, Car *car)
     target_speed=fminf(target_speed,sqrtf(fmaxf(0,front-3.0f)*7.0f));
     if(front<4.5f)target_speed=fminf(target_speed,2.0f);
     if(game_s-drive_sample_at>=.6f){
-        float s=road_s(car->pos);if(world_kind==WORLD_CITY?distance(car->pos,drive_sample)>.65f:s>road_best_s+2.0f){drive_last_progress=game_s;road_best_s=s;if(signed_speed>2.5f&&front>7){drive_attempts=0;maneuver_count=0;}}
+        float s=road_s(car->pos);if(world_kind==WORLD_CITY?distance(car->pos,drive_sample)>2.0f:s>road_best_s+2.0f){drive_last_progress=game_s;road_best_s=s;}
+        if((world_kind==WORLD_CITY?distance(car->pos,drive_sample)>3.0f:s>progress_anchor+12)&&signed_speed>2.5f&&front>7){drive_attempts=0;maneuver_count=0;progress_anchor=s;escape_route=false;}
         drive_sample=car->pos;drive_sample_at=game_s;
     }
-    if(maneuver_until>game_s){
-        status=maneuver_direction<0?"DEMO  /  PLANNED THREE-POINT TURN":"DEMO  /  FOLLOWING CLEAR EXIT";
+    if(maneuver_until>0){
+        float moved=distance(car->pos,maneuver_pos);maneuver_travel+=moved;maneuver_pos=car->pos;
+        if(moved>.018f)maneuver_moved_at=game_s;
         float clearance=drive_clearance(car,0,5,maneuver_direction<0);
-        if(clearance<.45f){maneuver_until=0;in.held=BTN_JUMP;return in;}
+        bool blocked=clearance<.40f||game_s-maneuver_moved_at>1.45f;
+        if(blocked||game_s>=maneuver_until||maneuver_travel>=maneuver_length){
+            if(blocked||maneuver_travel<maneuver_length*.60f)remember_turn(car);
+            maneuver_until=0;recovery_cooldown=game_s+.35f;in.held=BTN_JUMP;return in;
+        }
+        status=maneuver_direction<0?"DEMO  /  REVERSING ALONG CLEAR PATH":"DEMO  /  FOLLOWING PLANNED EXIT";
+        // Reverse must keep negative throttle even at target speed; positive
+        // throttle while rolling backward brakes and caused oscillating turns.
         in.mx=maneuver_steer;
-        float want=maneuver_direction<0?-2.0f:3.5f;
-        in.my=Clamp((want-signed_speed)*.28f,-.58f,.72f);
-        if(maneuver_direction>0&&signed_speed<.5f&&in.my<0)in.my=0;
+        if(maneuver_direction<0)in.my=signed_speed>-2.8f?-.60f:-.15f;
+        else in.my=signed_speed<3.8f?.68f:0;
         return in;
     }
-    // Do not disembark merely because a turn is difficult. A driving failure
-    // changes the route/steering plan instead of triggering another scavenging trip.
+    if(game_s<route_retry_at){in.held=BTN_JUMP;status="DEMO  /  WAITING FOR A CLEAR ROUTE";return in;}
     if(speed<1.0f&&(front<4.5f||fabsf(err)>.9f||game_s-drive_last_progress>3.5f))stuck+=DT;
     else stuck=fmaxf(0,stuck-DT*2);
     if(game_s>=recovery_cooldown&&(stuck>1.0f||((merge_active||front<7)&&speed<2.5f&&game_s-drive_last_progress>5))){
-        stuck=0;float st=0,sg=1;
-        if(choose_maneuver(car,aim,&st,&sg)){
-            maneuver_steer=st;maneuver_direction=sg;maneuver_until=game_s+(sg<0?1.9f:1.35f);
-            maneuver_count++;drive_last_progress=game_s;
-            in.mx=st;in.my=sg<0?-.45f:.65f;return in;
+        stuck=0;float st=0,sg=1,len=0;
+        if(maneuver_count>0&&maneuver_count%3==0){alternate_exit(car);aim=world_kind==WORLD_CITY?city_aim(car):highway_aim(car);}
+        if(choose_maneuver(car,aim,&st,&sg,&len)){
+            maneuver_steer=st;maneuver_direction=sg;maneuver_length=len;maneuver_travel=0;maneuver_pos=car->pos;maneuver_moved_at=game_s;
+            maneuver_until=game_s+fminf(5.5f,1.8f+len/1.2f);maneuver_count++;remember_turn(car);
+            in.mx=st;in.my=sg<0?-.60f:.68f;return in;
         }
-        // Try a different legal merge point when the direct route is boxed in.
-        if(world_kind!=WORLD_CITY){merge_active=true;merge_s=road_s(car->pos)+(maneuver_count%2?8:32);maneuver_count++;}
-        recovery_cooldown=game_s+1.0f;
-        if(front<.75f){in.held=BTN_JUMP;status="DEMO  /  CHECKING ALTERNATE DRIVING ROUTE";return in;}
+        maneuver_count++;alternate_exit(car);recovery_cooldown=game_s+.8f;
+        // If every swept path is blocked, wait for traffic or changing scene,
+        // never loop identical steering at a standstill.
+        route_retry_at=game_s+fminf(4,1+maneuver_count*.25f);in.held=BTN_JUMP;status="DEMO  /  REPLANNING AROUND OBSTACLES";return in;
     }
     float steer=Clamp(-err*1.35f,-.8f,.8f);
     if(front<5.0f&&speed<3){
@@ -549,7 +605,7 @@ static Input walk_to(Ped *p,Vector3 target){
     else if(d>1.65f)mag=.64f;
     return nav_motion(p->pos,wp,mag);
 }
-void demo_nav_shift(Vector3 d){nav_reset();approach_ready=false;meal_spot=Vector3Subtract(meal_spot,d);retreat_goal=Vector3Subtract(retreat_goal,d);for(int i=0;i<trail_n;i++)trail[i]=Vector3Subtract(trail[i],d);}
+void demo_nav_shift(Vector3 d){maneuver_pos=Vector3Subtract(maneuver_pos,d);escape_goal=Vector3Subtract(escape_goal,d);nav_reset();approach_ready=false;meal_spot=Vector3Subtract(meal_spot,d);retreat_goal=Vector3Subtract(retreat_goal,d);for(int i=0;i<trail_n;i++)trail[i]=Vector3Subtract(trail[i],d);}
 Input demo_nav_walk(Vector3 target){return walk_to(&peds[PLAYER],target);}
 static Vector3 driver_approach(int ci){
     Car *c=&cars[ci];const CarModel *m=&car_models[c->model];
@@ -581,7 +637,7 @@ static bool rv_enter(Ped *p,int ci,Input *in){
     if(cars[ci].model!=CAR_RV||ped_rv_inside()==ci){rv_entry_until=0;return false;}
     if(ped_rv_busy())return true;
     if(rv_entry_until<=0)rv_entry_until=game_s+13;
-    if(game_s>rv_entry_until)return false;
+    if(game_s>rv_entry_until){rv_entry_until=0;return false;}
     Vector3 q=rear_point(ci);status="DEMO  /  STEPPING INTO THE RV";
     if(distance(p->pos,q)>.50f){*in=walk_to(p,q);return true;}
     if(!cars[ci].trunk_open||cars[ci].trunk_angle<.85f){survive_demo_open_rv(ci,in);return true;}
@@ -595,15 +651,28 @@ static bool rv_leave(Ped *p,Input *in){
     if(ped_rv_target()==ci){in->hit|=BTN_ENTER;in->held|=BTN_ENTER;return true;}
     *in=nav_motion(p->pos,q,.52f);return true;
 }
-static bool rv_stance(Ped *p,int ci,int variant,Input *in){
-    if(ped_rv_inside()!=ci)return false;const CarModel *m=&car_models[cars[ci].model];
-    float lo=m->trunk_center.z-m->trunk_depth*.5f+.23f,hi=m->trunk_center.z+m->trunk_depth*.5f-.32f;
-    float z=variant==0?lo:variant==1?fminf(hi,lo+.70f):variant==2?fminf(hi,lo+1.40f):fminf(hi,lo+.35f);
-    float x=variant==3?.12f:0;Vector3 q=rv_local_point(ci,x,z);
-    if(distance(p->pos,q)<.20f)return false;
-    if(!survive_rv_walk_clear(ci,(Vector3){x,m->trunk_center.y+.015f,z}))return false;
-    *in=nav_motion(p->pos,q,.45f);return true;
+static bool rv_path_clear(int ci,Vector3 a,Vector3 b){
+    int n=(int)ceilf(Vector3Distance(a,b)/.08f);if(n<1)n=1;
+    for(int j=1;j<=n;j++)if(!survive_rv_walk_clear(ci,Vector3Lerp(a,b,(float)j/n)))return false;
+    return true;
 }
+static bool rv_stance(Ped *p,int ci,int variant,int cell,Input *in){
+    if(ped_rv_inside()!=ci)return false;const CarModel *m=&car_models[cars[ci].model];Matrix M=car_matrix(&cars[ci]),I=MatrixInvert(M);
+    Vector3 local=Vector3Transform(p->pos,I);float lo=m->trunk_center.z-m->trunk_depth*.5f+.23f,hi=m->trunk_center.z+m->trunk_depth*.5f-.32f;
+    float target=hi-.42f-variant*.55f;
+    if(cell>=0){Vector3 q=Vector3Transform(survive_demo_cargo_point(ci,cell),I);target=q.z+(variant%2?1:-1)*(.80f+(variant/2)*.35f);}
+    target=Clamp(target,lo,hi);
+    Vector3 best=local;float cost=1e9f;
+    for(int k=0;k<17;k++)for(int x=0;x<3;x++){
+        Vector3 q={(x-1)*.10f,m->trunk_center.y+.015f,lo+(hi-lo)*k/16};
+        if(!rv_path_clear(ci,local,q))continue;
+        float v=fabsf(q.z-target)+fabsf(q.x)*.15f;
+        if(v<cost){best=q;cost=v;}
+    }
+    if(Vector3Distance(local,best)<.20f)return false;
+    *in=nav_motion(p->pos,Vector3Transform(best,M),.55f);return true;
+}
+
 static int choose_meal(void){
     for(int i=0;i<nrecipes;i++){Recipe *r=&recipes[i];if(!r->fire)continue;bool ok=true;
         for(int j=0;j<r->nin;j++)if(pack_count(r->in[j])<r->in_n[j])ok=false;
@@ -735,6 +804,7 @@ Input demo_control(void)
     }
     if(game_s<pickup_hold){status="DEMO  /  HOLDING PICKED-UP ITEM";return in;}
     if(starter_sort&&sort_initial&&sv.home_car>=0&&cars[sv.home_car].used&&rv_enter(p,sv.home_car,&in))return in;
+    if(game_s<sort_pause_until)return in;
     if(!starter_sort&&startup_loot>=0&&game_s<load_deadline&&conts[startup_loot].used){
         if(game_s>=start_attempt_until||(nav_failed&&game_s>=nav.retry)){start_variant++;start_attempt_until=game_s+5;approach_ready=false;nav_reset();}
         if(start_variant<5){
@@ -765,7 +835,7 @@ Input demo_control(void)
             if(load_variant>=4){load_deadline=game_s;return in;}
             float x=load_variant?((load_variant%2)?1:-1)*((load_variant+1)/2)*.40f:0;
             Vector3 rear=Vector3Transform((Vector3){x,0,-car_models[c->model].size.z*.5f-1.1f},car_matrix(c));
-            if(!placement_active()){if(ped_rv_inside()==home){if(rv_stance(p,home,load_variant,&in)){status="DEMO  /  REPOSITIONING INSIDE RV";return in;}}
+            if(!placement_active()){if(ped_rv_inside()==home){if(rv_stance(p,home,load_variant,-1,&in)){status="DEMO  /  REPOSITIONING INSIDE RV";return in;}}
             else if(distance(p->pos,rear)>.55f){status="DEMO  /  CARRYING ITEM TO TRUNK";return walk_to(p,rear);}}
             if(survive_demo_store(home,load_slot,&in)){status=placement_active()?"DEMO  /  ALIGNING AND GROUPING ITEMS":"DEMO  /  OPENING HATCH";return in;}
             load_variant++;load_try_until=game_s+7;nav_reset();placement_cancel();return in;
@@ -780,21 +850,21 @@ Input demo_control(void)
     if(starter_sort){
         int home=sv.home_car;
         if(home<0||game_s>=sort_until||sort_budget<=0){starter_sort=false;sort_cell=-1;returning=true;}
-        else if(sort_cell>=0&&sort_try_until>0&&game_s>sort_try_until){sort_variant++;sort_try_until=game_s+6;nav_reset();if(sort_variant>=3){sort_skipped|=UINT64_C(1)<<sort_cell;sort_cell=-1;sort_budget--;sort_variant=0;}return in;}
-        else if(sort_initial){sort_initial=false;sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+6;}
+        else if(sort_cell>=0&&sort_try_until>0&&game_s>sort_try_until){sort_variant++;sort_try_until=game_s+8;nav_reset();if(sort_variant>=3){sort_skipped|=UINT64_C(1)<<sort_cell;sort_cell=-1;sort_budget--;sort_variant=0;}return in;}
+        else if(sort_initial){sort_initial=false;initial_inspected=ped_rv_inside()==home;sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+9;sort_pause_until=game_s+.45f;return in;}
         else{
             if(sort_cell>=0&&!survive_demo_cargo_present(home,sort_cell)){
                 failed_load_mask&=~(1u<<hand_slot);load_mask|=1u<<hand_slot;load_slot=hand_slot;load_baseline=survive_demo_placement_commits();load_deadline=game_s+25;carry_until=game_s+.7f;sort_cell=-1;sort_budget--;sort_variant=0;sort_try_until=0;return in;
             }
-            if(sort_cell<0){sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+6;}
+            if(sort_cell<0){sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+8;}
             if(sort_cell>=0){
                 Vector3 q=rear_point(home);if(sort_variant){Car *c=&cars[home];q=nav_ground(Vector3Transform((Vector3){sort_variant==1?.62f:-.62f,0,-car_models[c->model].size.z*.5f-.75f},car_matrix(c)));}
                 status="DEMO  /  MOVING FURNITURE AND SORTING SUPPLIES";
                 if(ped_rv_inside()!=home&&rv_enter(p,home,&in))return in;
-                if(ped_rv_inside()==home){if(rv_stance(p,home,sort_variant,&in))return in;}
+                if(ped_rv_inside()==home){if(rv_stance(p,home,sort_variant,sort_cell,&in))return in;}
                 else if(distance(p->pos,q)>.42f)return walk_to(p,q);
                 if(survive_demo_retrieve(home,sort_cell,&in))return in;
-                sort_try_until=game_s;
+                sort_try_until=game_s-.01f;return in;
             }
             if(sort_cell<0){unsigned m=stow_mask()&~failed_load_mask;load_mask|=m;load_slot=organize_next(load_mask);if(load_slot>=0){load_baseline=survive_demo_placement_commits();load_deadline=game_s+30;carry_until=game_s+.45f;load_variant=0;return in;}}
             starter_sort=false;returning=!sort_resume;sort_resume=false;sort_cell=-1;
@@ -813,7 +883,7 @@ Input demo_control(void)
     if(recovery_effect<0&&!starter_sort&&sv.home_car>=0&&cars[sv.home_car].used&&(care_stage||(returning&&!sort_due&&!meal_stage))&&care_activity(p,sv.home_car,&in))return in;
     if(recovery_effect<0&&sv.home_car>=0&&cars[sv.home_car].used&&(meal_stage||returning||free_hands()==0)&&meal_activity(p,sv.home_car,&in))return in;
     if (!placement_active() && supplies(p, NULL)) return in;
-    if(!returning&&free_hands()==0&&recovery_effect<0){unsigned m=stow_mask();if(!m){for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&strcmp(items[pack[j].item].id,"wood")&&strcmp(items[pack[j].item].id,"lighter")){m=1u<<j;break;}}if(m){load_mask|=m;load_slot=organize_next(load_mask);load_baseline=survive_demo_placement_commits();load_deadline=game_s+35;carry_until=game_s+.4f;resume_loot=true;load_variant=0;nav_reset();return in;}}
+    if(!returning&&free_hands()==0&&recovery_effect<0){unsigned m=stow_mask()&~failed_load_mask;if(!m){for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&strcmp(items[pack[j].item].id,"wood")&&strcmp(items[pack[j].item].id,"lighter")){m=1u<<j;break;}}m&=~failed_load_mask;if(m){load_mask|=m;load_slot=organize_next(load_mask);load_baseline=survive_demo_placement_commits();load_deadline=game_s+35;carry_until=game_s+.4f;resume_loot=true;load_variant=0;nav_reset();return in;}}
 
     if(!returning&&stop_until>0&&game_s>=stop_until){returning=true;walking_to=-1;walking_key=0;}
     if (!returning) {

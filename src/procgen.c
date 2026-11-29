@@ -92,6 +92,14 @@ static void mb_box(MB *m, Vector3 lo, Vector3 hi, RGBA col)
     for (int i = 0; i < 6; i++) mb_quad(m, p[f[i][0]], p[f[i][1]], p[f[i][2]], p[f[i][3]], col, c);
 }
 
+// Chamfered rectangular solid: flat panels, angled edge strips and clipped corners.
+static void mb_bevel(MB *m,Vector3 lo,Vector3 hi,float r,RGBA col){
+    Vector3 c=scl(add(lo,hi),.5f),h=scl(sub(hi,lo),.5f);r=fminf(r,fminf(h.x,fminf(h.y,h.z))*.88f);if(r<.001f){mb_box(m,lo,hi,col);return;}
+    float a[3]={h.x,h.y,h.z};
+    for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2){int u=(axis+1)%3,v=(axis+2)%3;Vector3 q[4];for(int k=0;k<4;k++){float t[3]={0};t[axis]=sign*a[axis];t[u]=((k==1||k==2)?1:-1)*(a[u]-r);t[v]=(k>=2?1:-1)*(a[v]-r);q[k]=add(c,V3(t[0],t[1],t[2]));}mb_quad(m,q[0],q[1],q[2],q[3],col,c);}
+    for(int axis=0;axis<3;axis++)for(int s=-1;s<=1;s+=2)for(int t=-1;t<=1;t+=2){int u=(axis+1)%3,v=(axis+2)%3;Vector3 q[4];for(int k=0;k<4;k++){float b[3]={0};b[axis]=(k==1||k==2?1:-1)*(a[axis]-r);b[u]=s*(a[u]-(k>=2?r:0));b[v]=t*(a[v]-(k>=2?0:r));q[k]=add(c,V3(b[0],b[1],b[2]));}mb_quad(m,q[0],q[1],q[2],q[3],col,c);}
+    for(int x=-1;x<=1;x+=2)for(int y=-1;y<=1;y+=2)for(int z=-1;z<=1;z+=2){Vector3 q[3];int sg[3]={x,y,z};for(int k=0;k<3;k++){float b[3];for(int j=0;j<3;j++)b[j]=sg[j]*(a[j]-(k==j?0:r));q[k]=add(c,V3(b[0],b[1],b[2]));}mb_tri_flat(m,q[0],q[1],q[2],col,c);}
+}
 // box with its own axes: centre, half sizes, unit axes
 static void mb_obox(MB *m, Vector3 c, Vector3 h, Vector3 ax, Vector3 ay, Vector3 az, RGBA col)
 {
@@ -482,6 +490,9 @@ static void build_car(int id, CarSpec s)
             mb_box(&m,V3(-.37f,s.roof+.35f,bz0+1.0f),V3(.37f,s.roof+.43f,bz0+1.72f),rgba(0x666d69,0));
             mb_box(&m,V3(-.29f,s.roof+.43f,bz0+1.08f),V3(.29f,s.roof+.49f,bz0+1.64f),rgba(0xb6c3bc,0));
             for(int sd=-1;sd<=1;sd+=2){float xx=sd*(W+.067f);mb_box(&m,V3(xx-.014f,floor+.12f,bz0+.44f),V3(xx+.014f,floor+.48f,bz0+1.15f),rgba(0x4d514d,0));mb_box(&m,V3(xx-.022f,floor+.17f,bz0+.50f),V3(xx+.022f,floor+.43f,bz0+1.09f),rgba(0xc9c7b9,0));}
+            // Interior trim, roof ribs and wall inset seams (no fixed furniture).
+            for(int sd=-1;sd<=1;sd+=2){float xx=sd*(W-.065f);for(int j=1;j<7;j++){float z=bz0+(bz1-bz0)*j/7;mb_box(&m,V3(xx-.008f,floor+.11f,z-.007f),V3(xx+.008f,s.roof+.23f,z+.007f),rgba(0xb1a99b,0));}}
+            for(int j=1;j<4;j++){float z=bz0+(bz1-bz0)*j/4;mb_box(&m,V3(-W+.08f,s.roof+.29f,z-.022f),V3(W-.08f,s.roof+.33f,z+.022f),rgba(0xb9b8ac,0));}
             // Exterior motorhome side stripe and framed windows.
             for(int sd=-1;sd<=1;sd+=2){float x=sd*(W+.061f);
                 mb_box(&m,V3(x-.012f,floor+.66f,bz0+.15f),V3(x+.012f,floor+.76f,bz1-.15f),rgba(0x387d78,0));
@@ -874,7 +885,7 @@ static Mesh item_model(int icon)
     const RGBA metal = rgba(0xd9d9d9, 185), rubber = rgba(0x454545, 0);
     const RGBA glass = rgba(0xe9e9e9, 120);
 #define BOX(x0,y0,z0,x1,y1,z1,c) mb_box(&m, V3(x0,y0,z0), V3(x1,y1,z1), c)
-#define TUBE(x0,y0,z0,x1,y1,z1,r0,r1,c,cap) mb_cyl(&m, V3(x0,y0,z0), V3(x1,y1,z1), r0,r1,12,c,cap,true)
+#define TUBE(x0,y0,z0,x1,y1,z1,r0,r1,c,cap) mb_cyl(&m, V3(x0,y0,z0), V3(x1,y1,z1), r0,r1,24,c,cap,true)
     switch (icon) {
     case ICON_CAN:
         TUBE(0,0.01f,0,0,0.23f,0,.092f,.092f,body,metal);
@@ -907,7 +918,7 @@ static Mesh item_model(int icon)
         BOX(-.018f,.151f,-.058f,.018f,.158f,.058f,metal);
         break;
     case ICON_JERRY:
-        BOX(-.15f,0,-.09f,.15f,.31f,.09f,body);
+        mb_bevel(&m,V3(-.15f,0,-.09f),V3(.15f,.31f,.09f),.023f,body);
         BOX(-.105f,.31f,-.028f,-.065f,.375f,.028f,seam);
         BOX(.045f,.31f,-.028f,.081f,.375f,.028f,seam);
         BOX(-.105f,.361f,-.028f,.081f,.386f,.028f,body);
@@ -1582,18 +1593,22 @@ static Mesh furniture_model(int id){
     if(id==0||id==1||id==8||id==13){
         float w=id==1?.42f:id==8?.34f:.22f,d=id==1?.32f:.20f,y=id==1?.69f:id==8?.54f:.40f;
         for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)mb_box(&m,V3(x*w*.85f-.026f,0,z*d*.85f-.026f),V3(x*w*.85f+.026f,y,z*d*.85f+.026f),dark);
-        mb_box(&m,V3(-w,y,-d),V3(w,y+.06f,d),wood);
-        if(id==0)mb_box(&m,V3(-w,y+.06f,-d),V3(w,.84f,-d+.045f),wood);
+        mb_bevel(&m,V3(-w,y,-d),V3(w,y+.06f,d),.015f,wood);
+        for(int x=-1;x<=1;x+=2)mb_bevel(&m,V3(x*w*.75f-.018f,.14f,-d*.85f),V3(x*w*.75f+.018f,.18f,d*.85f),.008f,dark);
+        if(id==0){for(int x=-1;x<=1;x+=2)mb_bevel(&m,V3(x*w*.84f-.025f,y+.06f,-d),V3(x*w*.84f+.025f,.84f,-d+.045f),.009f,wood);mb_bevel(&m,V3(-w,.70f,-d),V3(w,.84f,-d+.045f),.012f,wood);mb_bevel(&m,V3(-w+.018f,y+.06f,-d+.018f),V3(w-.018f,y+.105f,d-.018f),.018f,cream);}
         if(id==8||id==13){mb_box(&m,V3(-w,.12f,-d),V3(w,.17f,d),wood);mb_box(&m,V3(-w,y+.25f,-d),V3(w,y+.30f,d),wood);}
     }else if(id==2||id==3){
         float w=id==2?.60f:.37f,d=id==2?.31f:.80f;
-        mb_box(&m,V3(-w,.02f,-d),V3(w,.25f,d),wood);mb_box(&m,V3(-w,.25f,-d),V3(w,.43f,d),blue);
-        mb_box(&m,V3(-w,.40f,-d),V3(w,id==2?.77f:.52f,-d+.18f),cream);
-        if(id==2)for(int x=-1;x<=1;x+=2)mb_box(&m,V3(x*w-.07f,.25f,-d),V3(x*w+.07f,.56f,d),blue);
+        mb_bevel(&m,V3(-w,.02f,-d),V3(w,.25f,d),.028f,wood);
+        int cushions=id==2?2:1;for(int k=0;k<cushions;k++){float l=-w+2*w*k/cushions+.012f,r=-w+2*w*(k+1)/cushions-.012f;mb_bevel(&m,V3(l,.25f,-d+.012f),V3(r,.43f,d-.012f),.05f,blue);}
+        for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)mb_cyl(&m,V3(x*w*.78f,0,z*d*.76f),V3(x*w*.78f,.07f,z*d*.76f),.035f,.045f,12,dark,dark,true);
+        mb_bevel(&m,V3(-w,.40f,-d),V3(w,id==2?.77f:.52f,-d+.18f),.042f,cream);
+        if(id==2)for(int x=-1;x<=1;x+=2)mb_bevel(&m,V3(x*w-.07f,.25f,-d),V3(x*w+.07f,.56f,d),.034f,blue);
     }else if(id>=4&&id<=7){
         float w=id==7?.48f:.31f,d=.28f,h=id==5?1.04f:.76f;
-        mb_box(&m,V3(-w,0,-d),V3(w,h,d),id==5?cream:wood);
-        mb_box(&m,V3(-w-.02f,h,-d-.02f),V3(w+.02f,h+.04f,d+.02f),id==6?black:cream);
+        mb_bevel(&m,V3(-w,0,-d),V3(w,h,d),.025f,id==5?cream:wood);
+        for(int j=0;j<2;j++){float y=.045f+j*(h-.09f)*.5f;mb_bevel(&m,V3(-w+.035f,y,d-.008f),V3(w-.035f,y+(h-.09f)*.5f-.018f,d+.018f),.012f,id==5?cream:wood);mb_cyl(&m,V3(-.07f,y+.09f,d+.033f),V3(.07f,y+.09f,d+.033f),.014f,.014f,12,steel,steel,true);}
+        mb_bevel(&m,V3(-w-.02f,h,-d-.02f),V3(w+.02f,h+.04f,d+.02f),.014f,id==6?black:cream);
         mb_box(&m,V3(-w+.04f,h*.45f,d),V3(w-.04f,h*.45f+.035f,d+.05f),steel);
         if(id==6)for(int x=-1;x<=1;x+=2)mb_cyl(&m,V3(x*.15f,h+.04f,0),V3(x*.15f,h+.06f,0),.10f,.10f,12,steel,black,true);
     }else if(id==9){

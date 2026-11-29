@@ -70,6 +70,8 @@ build_linux() {
         grep -q 'RV organization regression PASS' build/smoke-organize.log
         timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play interior --shot "$OUT/LongRoad-interior.png" --at .1 2>&1 | tee build/smoke-interior.log
         grep -q 'RV interior regression PASS' build/smoke-interior.log
+        timeout 300 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 480x270 --quality 0 --play startup_sort --shot "$OUT/LongRoad-startup-sort.png" --at 75 2>&1 | tee build/smoke-startup-sort.log
+        grep -q 'Startup organization PASS' build/smoke-startup-sort.log
         timeout 240 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play loading --shot "$OUT/LongRoad-loading.png" --at 22 2>&1 | tee build/smoke-loading.log
         grep -q 'Placement regression PASS.*physical pickups=1' build/smoke-loading.log
         [[ -s "$OUT/LongRoad-loading.png" ]]

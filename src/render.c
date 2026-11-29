@@ -505,14 +505,17 @@ static const char *FS_PROP = GLSL(
         float cavity=mix(.76,1.0,smoothstep(-.4,.8,N.y));
         float micro=vnoise(vPos.xz*18.0+vPos.y*vec2(11.0,7.0));
         float nearDetail=1.0-smoothstep(5.0,24.0,length(uCam-vPos));
-        alb*=mix(1.0,mix(.86,1.14,micro),nearDetail*.42);
+        float grain2=vnoise(vPos.xz*vec2(6.0,42.0)+vPos.y*vec2(13.0,5.0));
+        alb*=mix(1.0,mix(.79,1.21,micro*.60+grain2*.40),nearDetail*.60);
         vec3 col = alb * (uLCol * ndl * sh + amb*cavity + dyn_lights(vPos, N));
         float finish = clamp(vCol.a * 1.38, 0.0, 1.0);
         vec3 H = normalize(V + uLDir);
-        float highlight = pow(max(dot(N, H), 0.0), mix(24.0, 90.0, finish));
+        float rough=mix(.74,.30,finish)*mix(.9,1.1,micro);
+        float highlight = pow(max(dot(N, H), 0.0), mix(12.0, 100.0, 1.0-rough));
         float grazing = pow(1.0 - max(dot(N, V), 0.0), 4.0);
         col += finish * (uLCol * highlight * ndl * sh * 0.75 + uSky * grazing * 0.30);
-        col += uSky * grazing * .035;
+        col += uSky * grazing * .055;
+        col += uLCol * sh * ndl * (.018+.028*finish) * highlight;
         oCol = vec4(apply_fog(col, vPos), 1.0);
     });
 

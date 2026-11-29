@@ -71,3 +71,6 @@ Expanded reference: https://indietome.com/games/nomad-drive/items/ (151 serializ
 
 ## v2.6.17
 - Parked RV rear-hatch entry/exit and bounded interior walking with physical cargo collisions. Demo plans a clear central aisle, prioritizes moving misplaced furniture and grouping supplies on sides and accessible upper surfaces. Faster retry and skip policy, frequent sorting after collection batches. Shelf-top support is available; individual lower shelf compartments and full electrical appliances are not yet simulated. Added entry/walk/exit regression.
+
+## v2.6.18
+- Deep-first interior placement with collision-tested standing positions, hatch targeting and bounded retry; startup test requires actual demo entry, interior movement and multiple physical placements. Multi-stage escape search remembers failed turns and checks travel progress. Chamfered furniture, detailed cabinet panels, rounded cushions and containers, wall trim and material variation are procedural. Full appliance and individual shelf-bin functionality remain open.

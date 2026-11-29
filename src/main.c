@@ -525,6 +525,9 @@ int main(int argc, char **argv)
         }
         bool loop_test=play&&!strcmp(script,"loading");
         bool stack_test=play&&!strcmp(script,"stack");
+        bool startup_test=play&&!strcmp(script,"startup_sort");
+        if(startup_test){demo_active=true;new_game(seed?seed:42);start_play();demo_reset();}
+        bool startup_entered=false;float startup_deep=0;
         bool interior_test=play&&!strcmp(script,"interior");
         if(interior_test){
             demo_active=true;new_game(seed?seed:42);start_play();
@@ -612,8 +615,9 @@ int main(int argc, char **argv)
                     if(organize_test){int n=survive_demo_placement_commits();if(n<3)survive_demo_store(sv.home_car,n,&in);}
                     else if(!survive_demo_placement_commits()){if(loop_test)in=demo_control();else survive_demo_store(sv.home_car,0,&in);}
                     if(fabsf(in.lx)+fabsf(in.ly)>.001f)placement_look_ticks++;
-                } else if(trip_test){
+                } else if(trip_test||startup_test){
                     in=demo_control();
+                    if(startup_test&&ped_rv_inside()==sv.home_car){startup_entered=true;const CarModel *m=&car_models[cars[sv.home_car].model];Vector3 q=Vector3Transform(peds[PLAYER].pos,MatrixInvert(car_matrix(&cars[sv.home_car])));startup_deep=fmaxf(startup_deep,q.z-(m->trunk_center.z-m->trunk_depth*.5f));}
                 } else if (!strcmp(script, "demo")) {
                     demo_active = true;
                     if (f == 0) demo_reset();
@@ -641,7 +645,9 @@ int main(int argc, char **argv)
             if(placement_test&&survive_demo_placement_commits()>=(organize_test?3:1))break;
             if(nav_test&&Vector3Distance(peds[PLAYER].pos,nav_goal)<.35f)break;
             if(trip_test&&road_s(cars[sv.home_car].pos)-trip_start>250)break;
+            if(startup_test&&startup_entered&&startup_deep>1.2f&&survive_demo_placement_commits()>=2)break;
         }
+        if(startup_test){if(!startup_entered||startup_deep<1.2f||survive_demo_placement_commits()<2){fprintf(stderr,"Startup organization failed: entered=%d depth=%.2f commits=%d\\n",startup_entered,startup_deep,survive_demo_placement_commits());return 2;}fprintf(stderr,"Startup organization PASS: depth %.2f, %d physical placements\\n",startup_deep,survive_demo_placement_commits());}
         if(trip_test){float progress=road_s(cars[sv.home_car].pos)-trip_start;if(progress<250||trip_exits>1){fprintf(stderr,"Trip regression failed: progress=%.1f exits=%d\\n",progress,trip_exits);return 2;}fprintf(stderr,"Trip regression PASS: progress=%.1f exits=%d\\n",progress,trip_exits);}
         if(nav_test){
             float left=Vector3Distance(peds[PLAYER].pos,nav_goal);
