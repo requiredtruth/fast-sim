@@ -7,6 +7,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef PLATFORM_ANDROID
+#include <android/log.h>
+#define STARTUP(stage) __android_log_print(ANDROID_LOG_INFO, "LongRoad", "startup: %s", stage)
+#else
+#define STARTUP(stage) ((void)0)
+#endif
 #ifdef PLATFORM_WEB
 #include <emscripten.h>
 #endif
@@ -369,6 +375,10 @@ static void frame(void)
     render_frame(GetScreenWidth(), GetScreenHeight());
     hud_draw(GetScreenWidth(), GetScreenHeight());
     EndDrawing();
+#ifdef PLATFORM_ANDROID
+    static bool first_frame;
+    if (!first_frame) { first_frame = true; STARTUP("first frame rendered"); }
+#endif
 }
 
 // ---------------------------------------------------------------- headless shots for testing: --shot file --at seconds
@@ -407,25 +417,34 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--ui")) { t_ui = v; i++; }
         else if (!strcmp(a, "--touch")) t_touch = true;
     }
-    settings_load();
-    if (t_quality >= 0) quality = t_quality;
+    STARTUP("native entry");
     unsigned flags = FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT;
 #if defined(PLATFORM_ANDROID)
     flags = FLAG_FULLSCREEN_MODE | FLAG_VSYNC_HINT;
 #endif
     SetConfigFlags(flags);
     SetTraceLogLevel(LOG_WARNING);
+    STARTUP("initializing window");
     InitWindow(w, h, "Long Road");
-    if (!IsWindowReady()) return 1;
+    if (!IsWindowReady()) { STARTUP("window initialization failed"); return 1; }
+    STARTUP("loading settings");
+    settings_load();
+    if (t_quality >= 0) quality = t_quality;
     SetExitKey(KEY_NULL);
     SetTargetFPS(shot_path ? 0 : 60);
+    STARTUP("platform services");
     platform_init();
+    STARTUP("procedural meshes");
     assets_load();
+    STARTUP("renderer");
     render_init();
+    STARTUP("audio");
     audio_init();
-    data_load();
+    // new_game loads built-in data and mods; do not scan them twice on startup.
+    STARTUP("world generation");
     new_game(seed ? seed : (uint32_t)time(NULL));
     mode = MODE_TITLE;
+    STARTUP("title ready");
 
     if (shot_path) {
         // test mode: optionally play, then save a frame

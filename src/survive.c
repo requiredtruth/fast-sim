@@ -1197,7 +1197,7 @@ bool game_load(void)
     char path[300];
     save_path(path, sizeof path, world_kind);
     if (!FileExists(path)) return false;
-    text = LoadFileText(path);
+    text = read_text(path);
     if (!text) return false;
 #endif
     uint32_t seed = 0;
@@ -1208,11 +1208,7 @@ bool game_load(void)
         sscanf(q, "\npos=%lf %f %lf %f", &px, &py, &pz, &yaw) != 4 ||
         !isfinite(px) || !isfinite(py) || !isfinite(pz) || !isfinite(yaw) ||
         fabs(px) > 2e7 || fabs(pz) > 2e7 || fabsf(py) > 10000) {
-#ifdef PLATFORM_WEB
         free(text);
-#else
-        UnloadFileText(text);
-#endif
         return false;
     }
     new_game(seed);
@@ -1299,11 +1295,7 @@ bool game_load(void)
             if (empty) conts[ci].used = false;
         }
     }
-#ifdef PLATFORM_WEB
     free(text);
-#else
-    UnloadFileText(text);
-#endif
     hud_big(world_names[world_kind], 2.5f);
     return true;
 }

@@ -18,9 +18,12 @@ static void thread_start(Thread *t, void *(*fn)(void *), void *arg) { t->fn = fn
 static void thread_join(Thread *t) { t->fn(t->arg); }
 #else
 #include <pthread.h>
-typedef pthread_t Thread;
-static void thread_start(Thread *t, void *(*fn)(void *), void *arg) { pthread_create(t, NULL, fn, arg); }
-static void thread_join(Thread *t) { pthread_join(*t, NULL); }
+typedef struct { pthread_t handle; bool started; } Thread;
+static void thread_start(Thread *t, void *(*fn)(void *), void *arg) {
+    t->started = pthread_create(&t->handle, NULL, fn, arg) == 0;
+    if (!t->started) fn(arg); // resource-constrained Android: finish synchronously
+}
+static void thread_join(Thread *t) { if (t->started) pthread_join(t->handle, NULL); }
 #endif
 
 GLuint world_tex, sig_tex;

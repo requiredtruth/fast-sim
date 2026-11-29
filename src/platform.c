@@ -28,10 +28,12 @@ static void *sensor_thread(void *u)
 {
     ALooper *looper = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS);
     ASensorManager *sm = ASensorManager_getInstance();
+    if (!looper || !sm) return NULL;
     const ASensor *acc = ASensorManager_getDefaultSensor(sm, ASENSOR_TYPE_ACCELEROMETER);
     if (!acc) return NULL;
     ASensorEventQueue *q = ASensorManager_createEventQueue(sm, looper, 1, NULL, NULL);
-    ASensorEventQueue_enableSensor(q, acc);
+    if (!q) return NULL;
+    if (ASensorEventQueue_enableSensor(q, acc) < 0) { ASensorManager_destroyEventQueue(sm, q); return NULL; }
     ASensorEventQueue_setEventRate(q, acc, 16667);
     have_tilt = true;
     for (;;) {
@@ -53,7 +55,7 @@ void platform_init(void)
     struct android_app *app = GetAndroidApp();
     if (app && app->activity) ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_FULLSCREEN, 0);
     pthread_t t;
-    pthread_create(&t, NULL, sensor_thread, NULL);
+    if (pthread_create(&t, NULL, sensor_thread, NULL) == 0) pthread_detach(t);
 }
 
 const char *save_dir(void)
@@ -212,14 +214,28 @@ char *plat_get(const char *key)
 {
     char path[600];
     snprintf(path, sizeof path, "%s/%s.txt", save_dir(), key);
-    if (!FileExists(path)) return NULL;
-    char *t = LoadFileText(path);
-    if (!t) return NULL;
-    char *r = strdup(t);
-    UnloadFileText(t);
-    return r;
+    return read_text(path);
 }
 #endif
+
+// Android raylib's file loader reads APK assets and prefixes internalDataPath.
+// User files are absolute paths in app storage; use libc directly for both reads and writes.
+char *read_text(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long n = ftell(f);
+    if (n < 0 || (uintmax_t)n >= SIZE_MAX || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    char *text = malloc((size_t)n + 1);
+    if (!text) { fclose(f); return NULL; }
+    size_t got = fread(text, 1, (size_t)n, f);
+    bool ok = got == (size_t)n && !ferror(f);
+    fclose(f);
+    if (!ok) { free(text); return NULL; }
+    text[got] = 0;
+    return text;
+}
 
 // raylib's own writer moves paths around on Android; plain stdio writes exactly where asked
 bool write_text(const char *path, const char *text)

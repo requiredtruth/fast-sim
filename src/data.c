@@ -584,10 +584,10 @@ static void mods_scan(void)
         if (!dirs[d] || !DirectoryExists(dirs[d])) continue;
         FilePathList fl = LoadDirectoryFilesEx(dirs[d], ".txt", false);
         for (unsigned i = 0; i < fl.count; i++) {
-            char *t = LoadFileText(fl.paths[i]);
+            char *t = read_text(fl.paths[i]);
             if (!t) continue;
             mod_add(GetFileName(fl.paths[i]), t);
-            UnloadFileText(t);
+            free(t);
         }
         UnloadDirectoryFiles(fl);
     }
