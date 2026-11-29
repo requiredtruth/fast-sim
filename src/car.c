@@ -177,6 +177,7 @@ int car_spawn(int model, Vector3 p, float yaw, int ai)
     if (id < 0 || model < 0 || model >= CAR_MODELS) return -1;
     Car *c = &cars[id];
     memset(c, 0, sizeof *c);
+    survive_car_storage_reset(id);
     memset(&ex[id], 0, sizeof ex[id]);
     c->used = true;
     c->model = model;

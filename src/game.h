@@ -128,7 +128,8 @@ typedef struct {
     float yaw;
     int kind, stop;     // CT_*, index into stops
     uint32_t key;       // stable id: segment and slot, so search state survives streaming and saves
-    bool searched, placed;
+    bool searched, placed, opened;
+    float open_angle;
     int car;            // CT_TRUNK: the wreck it belongs to, or -1
 } Cont;
 
@@ -333,7 +334,7 @@ extern float threat;             // 0..1 how dangerous this stretch is
 
 #define MAX_ITEMS 320
 #define MAX_RECIPES 64
-#define PACK_SLOTS 24
+#define PACK_SLOTS 5
 #define CARGO_SLOTS 40
 
 enum { IK_FOOD, IK_DRINK, IK_MED, IK_FUEL, IK_PART, IK_TOOL, IK_AMMO, IK_WEAPON, IK_GEAR, IK_MAT, IK_TRADE, IK_COUNT };
@@ -428,6 +429,14 @@ bool car_strip(int ci);
 bool car_claim(int ci);
 bool pack_drop(int slot);
 void placement_begin(int slot);
+extern int hand_slot;
+void hand_select(int slot);
+void hand_place(void);
+void hand_use(void);
+void hand_drop(void);
+void survive_car_storage_reset(int ci);
+void survive_switch_car(int ci);
+int survive_object_test(void);
 void survive_use_visual(int item);
 bool survive_physical_menu_available(void);
 void survive_physical_menu(void);

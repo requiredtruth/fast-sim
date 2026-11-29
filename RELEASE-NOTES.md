@@ -1,3 +1,11 @@
+# v2.6.0 — Object-first survival
+
+- Five selectable carry slots instead of a backpack screen. The selected item is held visibly in first person. Tap a slot or press 1–5; aim and USE to open or pick up; PLACE/G sets a physical item on a surface or in a reachable open cargo bay; USE ITEM/T consumes or applies it. Crafting and vehicle repair remain separate screens.
+- Shelves and desks show real collectible meshes, and fridges, crates, lockers and toolboxes have opening panels. Loot is generated deterministically and individual collected stacks are recorded. No timed search UI for normal scavenging. Full hands refuse pickup rather than silently moving loot into storage.
+- Vehicles have individually targeted cargo positions. Objects stay attached to the vehicle's local coordinates, not to the player. Opening another vehicle exposes its contents; switching cars no longer transfers the old trunk automatically. Home vehicle cargo and placed world objects persist in saves; other vehicles' cargo is session-local.
+- Existing crafting, garden, construction, trading and vehicle maintenance are retained. The demo retains its automated scavenging path. Ammo and other stackable supplies can occupy one slot as a stack. This is local-space cargo placement, not unconstrained rigid-body simulation.
+- Added five-slot atomic pickup/full-hands assertions to the existing rendered inspect smoke test.
+
 # v2.5.0 — Hollow procedural vehicle cabins
 
 - Rebuilt enclosed vehicle cabins with visible interiors, separate glass with reflected sky, actual door openings and hinged driver/passenger doors. Aim at a side door and tap USE to open or close it.

@@ -583,13 +583,15 @@ typedef struct { int id; int ctl; Vector2 start, last; bool live; } Touch;
 static Touch touches[10];
 static bool aim_toggle;
 enum { TC_NONE, TC_JOY, TC_LOOK, TC_FIRE, TC_AIM, TC_JUMP, TC_USE, TC_CAR, TC_BAG, TC_SWAP, TC_PAUSE, TC_GAS, TC_BRAKE,
-       TC_LEFT, TC_RIGHT, TC_HORN, TC_LIGHTS, TC_HAND, TC_CAM, TC_CROUCH, TC_RELOAD, TC_COUNT };
+       TC_LEFT, TC_RIGHT, TC_HORN, TC_LIGHTS, TC_HAND, TC_CAM, TC_CROUCH, TC_RELOAD, TC_HOT0,TC_HOT1,TC_HOT2,TC_HOT3,TC_HOT4,TC_PLACE,TC_HELD_USE,TC_COUNT };
 static Vector2 tc_pos[TC_COUNT];
 static float tc_r[TC_COUNT];
 static bool tc_down[TC_COUNT];
 static Vector2 joy_c;
 static Vector2 joy_v;
 
+static Rectangle hot_rect(int i){float t=58*S;return rect(W*.5f-2.5f*(t+5*S)+i*(t+5*S),H-70*S,t,t);}
+static Rectangle hand_action_rect(int i){return rect(W*.5f-130*S+i*135*S,H-120*S,125*S,42*S);}
 static void layout_touch(bool in_car)
 {
     memset(tc_r, 0, sizeof tc_r);
@@ -657,13 +659,21 @@ bool hud_touch_update(Input *in, int w, int h)
             Touch *t = &touches[slot];
             t->live = true; t->id = id; t->start = pos; t->last = pos;
             t->ctl = ui_screen != UI_NONE ? TC_NONE : touch_hit(pos);
+            if(ui_screen==UI_NONE&&!demo_active){
+                for(int j=0;j<PACK_SLOTS;j++)if(CheckCollisionPointRec(pos,hot_rect(j)))t->ctl=TC_HOT0+j;
+                if(!in_car&&CheckCollisionPointRec(pos,hand_action_rect(0)))t->ctl=TC_PLACE;
+                if(CheckCollisionPointRec(pos,hand_action_rect(1)))t->ctl=TC_HELD_USE;
+                if(t->ctl>=TC_HOT0&&t->ctl<=TC_HOT4)hand_select(t->ctl-TC_HOT0);
+                if(t->ctl==TC_PLACE)hand_place();
+                if(t->ctl==TC_HELD_USE)hand_use();
+            }
             if (t->ctl == TC_NONE && ui_screen == UI_NONE) {
                 if (!in_car && pos.x < w * 0.42f && pos.y > h * 0.3f) { t->ctl = TC_JOY; joy_c = pos; }
                 else if (pos.y > 60 * S) t->ctl = TC_LOOK;
             }
             if (t->ctl == TC_AIM) aim_toggle = !aim_toggle;
             if (t->ctl == TC_PAUSE) { placement_cancel(); ui_screen = demo_active ? UI_PAUSE : UI_SETTINGS; }
-            if (t->ctl == TC_BAG && !demo_active) { placement_cancel(); ui_screen = UI_PACK; }
+            if (t->ctl == TC_BAG && !demo_active) { placement_cancel(); ui_screen = UI_CRAFT; }
             if (t->ctl == TC_USE && !demo_active) survive_interact();
         }
         seen[slot] = true;
@@ -738,7 +748,7 @@ static void draw_touch(void)
     Ped *p = &peds[PLAYER];
     bool in_car = p->car >= 0 && p->state == PS_IN_CAR;
     touch_button(TC_PAUSE, demo_active ? "DEMO" : "SETTINGS", -1);
-    if (!demo_active) touch_button(TC_BAG, "BAG", ICON_BAG);
+    if (!demo_active) touch_button(TC_BAG, "CRAFT", ICON_WRENCH);
     if (in_car) {
         touch_button(TC_GAS, "GAS", -1);
         touch_button(TC_BRAKE, "BRAKE", -1);
@@ -791,8 +801,8 @@ static bool close_button(Rectangle f)
 
 static void tabs(Rectangle f)
 {
-    static const char *names[4] = { "PACK", "CRAFT", "CAR", "TRIP" };
-    static const int scr[4] = { UI_PACK, UI_CRAFT, UI_CAR, UI_MAP };
+    static const char *names[4] = { "RETURN", "CRAFT", "CAR", "TRIP" };
+    static const int scr[4] = { UI_NONE, UI_CRAFT, UI_CAR, UI_MAP };
     float x = f.x + 16 * S;
     for (int i = 0; i < 4; i++) {
         Rectangle r = rect(x, f.y + 10 * S, 120 * S, 38 * S);
@@ -956,10 +966,10 @@ static void car_screen(void)
         if (button(rect(x, by + 52 * S, bw * 2 + 10 * S, 44 * S), "MAKE THIS MY CAR", c->ai != AI_WRECK)) car_claim(ci);
     } else {
         text("Use parts from the pack to repair it.", x, by + 8 * S, 13 * S, DIM, 0);
-        text("Tap trunk items to take them, pack items to store them.", x, by + 30 * S, 13 * S, DIM, 0);
+        text("Open the hatch and handle cargo in the world.", x, by + 30 * S, 13 * S, DIM, 0);
     }
-    if (!home) return;
-    // trunk and pack side by side
+    if (!home || !demo_active) return;
+    // trunk and pack side by side (demo only)
     float gx = f.x + f.width * 0.46f, gy = f.y + 70 * S, t = fminf((f.width * 0.5f) / 8 - 6 * S, 56 * S);
     text("TRUNK", gx, gy - 4 * S, 13 * S, SAND, 0);
     gy += 16 * S;
@@ -1238,12 +1248,12 @@ static void help_screen(void)
         "Keep food, water, rest and warmth up. Empty bars hurt. Cold nights are dangerous.",
         "Fuel runs out. Hand-pump station tanks, siphon wrecks, carry jerry cans in the trunk.",
         "Cars wear out. Patch tyres, top up coolant, swap batteries, rebuild engines.",
-        "Search shelves, fridges, lockers, trunks and bodies. Trade with traders for what you need.",
+        "Open doors and compartments. Aim at visible items and pick them up. Carry five slots.",
         "Build a fire with two firewood and a lighter. Cook meat, boil dirty water, sleep warm.",
         "Raiders hold some stops and hunt the highway. Watch the mirror. Wolves come out at night.",
         "",
         "PHONE: tilt like a wheel to steer, tilt forward to drive or walk. Drag the right side to look.",
-        "KEYBOARD: WASD move, mouse look, E use, F car, TAB pack, Q/E weapon, R reload,",
+        "KEYBOARD: WASD move, mouse look, E pick/open, F car, 1-5 hands, G place, T use, TAB craft.",
         "SPACE jump or handbrake, L lights, H horn, V camera, M trip map, ESC pause.",
         "GAMEPAD: sticks move and look, triggers drive, Y car, X reload, A jump.",
     };
@@ -1257,7 +1267,7 @@ static void pause_screen(void)
     float w = 340 * S, x = W / 2 - w / 2, y = H * 0.22f;
     text("PAUSED", W / 2, y - 60 * S, 34 * S, SAND, 1);
     if (button(rect(x, y, w, 52 * S), "RESUME", true)) ui_screen = UI_NONE;
-    if (button(rect(x, y + 64 * S, w, 52 * S), "PACK", true)) ui_screen = UI_PACK;
+    if (button(rect(x, y + 64 * S, w, 52 * S), "CRAFT / VEHICLE", true)) ui_screen = UI_CRAFT;
     if (button(rect(x, y + 128 * S, w, 52 * S), "SETTINGS", true)) ui_screen = UI_SETTINGS;
     if (button(rect(x, y + 192 * S, w, 52 * S), "MODS", true)) ui_screen = UI_MODS;
     if (button(rect(x, y + 256 * S, w, 52 * S), "HOW TO PLAY", true)) ui_screen = UI_HELP;
@@ -1375,7 +1385,13 @@ void hud_input(const Input *in)
     }
     if (demo_active) return;
     if ((in->hit & BTN_BAG) && placement_active()) placement_cancel();
-    if (in->hit & BTN_BAG) ui_screen = ui_screen == UI_PACK ? UI_NONE : UI_PACK;
+    if (in->hit & BTN_BAG) ui_screen = ui_screen == UI_CRAFT ? UI_NONE : UI_CRAFT;
+    if(ui_screen==UI_NONE){
+        for(int j=0;j<PACK_SLOTS;j++)if(IsKeyPressed(KEY_ONE+j))hand_select(j);
+        if(IsKeyPressed(KEY_G))hand_place();
+        if(IsKeyPressed(KEY_T))hand_use();
+        if(IsKeyPressed(KEY_BACKSPACE))hand_drop();
+    }
     if (in->hit & BTN_MAP) ui_screen = ui_screen == UI_MAP ? UI_NONE : UI_MAP;
     if ((in->hit & BTN_USE) && ui_screen == UI_NONE) survive_interact();
     else if ((in->hit & BTN_USE) && ui_screen == UI_LOOT) loot_take_all();
@@ -1410,11 +1426,10 @@ void hud_draw(int w, int h)
                 if (button(rect(W*.5f+9*S,H-53*S,126*S,39*S),"PAINT",true)) estate_paint();
             } else text("X RECLAIM   Z PAINT",W*.5f,H-60*S,14*S,SAND,1);
         }
-        if (placement_active()) {
-            float x = W * .5f - 210 * S, y = H - 85 * S;
-            text(survive_trunk_target() ? "USE TO PUT ITEM IN TRUNK" : is_touch_device() ? "AIM AT A SURFACE AND TAP USE" : "AIM AT A SURFACE   E PLACE   Z ROTATE   ESC CANCEL", W * .5f, y - 30 * S, 16 * S, SAND, 1);
-            if (button(rect(x, y, 195 * S, 48 * S), "ROTATE", true)) placement_rotate();
-            if (button(rect(x + 225 * S, y, 195 * S, 48 * S), "CANCEL", true)) placement_cancel();
+        if(placement_active()&&!demo_active){
+            text("Aim at a surface or open cargo bay",W*.5f,H-155*S,13*S,SAND,1);
+            if(button(rect(W*.5f-120*S,H-190*S,112*S,32*S),"ROTATE",true))placement_rotate();
+            if(button(rect(W*.5f+8*S,H-190*S,112*S,32*S),"CANCEL",true))placement_cancel();
         }
         if (demo_active) {
             panel(rect(W * .5f - 170 * S, H - 87 * S, 340 * S, 38 * S), PANEL);
@@ -1427,8 +1442,18 @@ void hud_draw(int w, int h)
         search_ring();
         danger_overlay();
         prompt_line();
-        if (ui_screen == UI_NONE && !demo_active && !placement_active() && survive_physical_menu_available()) {
-            if (button(rect(W*.5f-72*S,H*.79f,144*S,38*S),"ITEM / CAR MENU",true)) survive_physical_menu();
+        if(ui_screen==UI_NONE&&!demo_active){
+            for(int j=0;j<PACK_SLOTS;j++){
+                Rectangle r=hot_rect(j);item_tile(r,pack[j],j==hand_slot,false);
+                char b[8];snprintf(b,sizeof b,"%d",j+1);text(b,r.x+5*S,r.y+3*S,11*S,INK,0);
+                if(!touch_ui&&clicked(r))hand_select(j);
+            }
+            if(pack[hand_slot].n>0){
+                text(items[pack[hand_slot].item].name,W*.5f,H-139*S,14*S,SAND,1);
+                bool place=button(hand_action_rect(0),placement_active()?"PLACE HERE":"PLACE (G)",peds[PLAYER].car<0);
+                bool use=button(hand_action_rect(1),"USE ITEM (T)",true);
+                if(!touch_ui&&place)hand_place();if(!touch_ui&&use)hand_use();
+            }
         }
         messages();
         draw_touch();

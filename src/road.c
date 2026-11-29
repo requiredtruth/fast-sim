@@ -907,29 +907,31 @@ static void shelf(Vector3 p, float yaw, float w)
     sbox(p.x - w * 0.5f, 0, p.z - 0.25f, p.x + w * 0.5f, 1.8f, p.z - 0.2f, wd, wd);
     for (int k = 0; k < 4; k++) sbox(p.x - w * 0.5f, 0.1f + k * 0.55f, p.z - 0.25f, p.x + w * 0.5f, 0.14f + k * 0.55f, p.z + 0.25f, wd, wd);
     for (int k = -1; k <= 1; k += 2) sbox(p.x + k * w * 0.5f - 0.04f, 0, p.z - 0.25f, p.x + k * w * 0.5f, 1.8f, p.z + 0.25f, wd, wd);
-    // a few goods on the shelves
-    for (int k = 0; k < 6; k++) {
-        float x = p.x + rf(-w * 0.4f, w * 0.4f), y = 0.14f + ri(3) * 0.55f;
-        uint32_t col = (uint32_t[]){ 0xc03020, 0x2050a0, 0xe0c040, 0x40a050, 0xd0d0d0 }[ri(5)];
-        sbox(x - 0.08f, y, p.z - 0.12f, x + 0.08f, y + rf(0.12f, 0.28f), p.z + 0.1f, M(L_PLAIN, col), M(L_PLAIN, col));
-    }
+    // Consume the old decoration RNG sequence without drawing fake non-interactive goods.
+    for(int k=0;k<6;k++){(void)rf(-w*.4f,w*.4f);(void)ri(3);(void)ri(5);(void)rf(.12f,.28f);}
     add_box(p.x - w * 0.5f, 0, p.z - 0.25f, p.x + w * 0.5f, 1.8f, p.z + 0.25f);
 }
 
+static void cabinet_shell(Vector3 p,float w,float h,float d,Mat mat,bool top){
+    float x=p.x-w*.5f,X=p.x+w*.5f,z=p.z-d,Z=p.z,t=.055f;
+    sbox(x,0,z,X,t,Z,mat,mat);sbox(x,0,z,x+t,h,Z,mat,mat);sbox(X-t,0,z,X,h,Z,mat,mat);
+    sbox(x,0,z,X,h,z+t,mat,mat);
+    if(top)sbox(x,h-t,z,X,h,Z,mat,mat);
+    if(h>1)sbox(x+t,.58f,z+t,X-t,.62f,Z,mat,mat);
+    if(h>1.5f)sbox(x+t,1.07f,z+t,X-t,1.11f,Z,mat,mat);
+    add_box(x,0,z,X,h,Z);
+}
 static void furniture(int kind, Vector3 p, float yaw)
 {
     // p is the front face centre of the furniture; it is built facing +z then the container is registered
     Mat wd = M(L_WOOD, 0xb89470), met = M(L_METAL, 0x8a9098), wh = M(L_PLAIN, 0xe8e8e4);
     switch (kind) {
-    case CT_FRIDGE: solid(p.x - 0.4f, 0, p.z - 0.75f, p.x + 0.4f, 1.9f, p.z, wh, wh);
-        sbox(p.x + 0.25f, 0.9f, p.z, p.x + 0.3f, 1.5f, p.z + 0.05f, M_DARK, M_DARK); break;
+    case CT_FRIDGE: cabinet_shell(p,.8f,1.9f,.75f,wh,true);break;
     case CT_SHELF: shelf(V3(p.x, 0, p.z - 0.25f), yaw, 1.8f); break;
-    case CT_CRATE: solid(p.x - 0.5f, 0, p.z - 0.8f, p.x + 0.5f, 0.75f, p.z, M(L_WOOD, 0xa08058), M(L_WOOD, 0xa08058)); break;
-    case CT_LOCKER: solid(p.x - 0.45f, 0, p.z - 0.5f, p.x + 0.45f, 1.95f, p.z, met, met);
-        sbox(p.x - 0.01f, 0.1f, p.z, p.x + 0.01f, 1.85f, p.z + 0.02f, M_DARK, M_DARK); break;
+    case CT_CRATE: cabinet_shell(p,1,.75f,.8f,M(L_WOOD,0xa08058),false);break;
+    case CT_LOCKER: cabinet_shell(p,.9f,1.95f,.5f,met,true);break;
     case CT_DESK: solid(p.x - 0.7f, 0, p.z - 0.7f, p.x + 0.7f, 0.78f, p.z, wd, wd); break;
-    case CT_TOOLBOX: solid(p.x - 0.4f, 0, p.z - 0.5f, p.x + 0.4f, 0.95f, p.z, M(L_PLAIN, 0xb02420), M(L_PLAIN, 0xb02420));
-        for (int k = 0; k < 3; k++) sbox(p.x - 0.36f, 0.15f + k * 0.27f, p.z, p.x + 0.36f, 0.17f + k * 0.27f, p.z + 0.01f, M_DARK, M_DARK); break;
+    case CT_TOOLBOX: cabinet_shell(p,.8f,.95f,.5f,M(L_PLAIN,0xb02420),true);break;
     case CT_BED: solid(p.x - 0.75f, 0, p.z - 2.0f, p.x + 0.75f, 0.5f, p.z, wd, M(L_PLAIN, 0xd0c8b8));
         sbox(p.x - 0.6f, 0.5f, p.z - 1.95f, p.x + 0.6f, 0.62f, p.z - 1.55f, wh, wh); break;
     case CT_BENCH: solid(p.x - 1.0f, 0, p.z - 0.8f, p.x + 1.0f, 0.95f, p.z, met, M(L_WOOD, 0x8a6a48)); break;
@@ -956,7 +958,8 @@ static void furniture(int kind, Vector3 p, float yaw)
     }
     default: break;
     }
-    cont_add(kind, V3(p.x, 0, p.z + 0.6f), yaw);
+    // Furniture geometry is aligned to the segment frame, not its decorative yaw.
+    cont_add(kind, V3(p.x, 0, p.z + 0.6f), 0);
 }
 
 static void canopy(float x0, float z0, float x1, float z1, float h)
@@ -1703,7 +1706,7 @@ static void seg_activate(Seg *g)
         ContDef *cd = &g->cont[c];
         for (int i = 0; i < MAX_CONTS; i++)
             if (!conts[i].used) {
-                Cont *ct = &conts[i];
+                Cont *ct = &conts[i];memset(ct,0,sizeof *ct);
                 ct->used = true; ct->kind = cd->kind; ct->stop = g->stop_slot; ct->yaw = cd->yaw;
                 ct->p = V3((float)(cd->p.x + g->ax - world_ox), cd->p.y, (float)(cd->p.z + g->az - world_oz));
                 ct->p.y = fmaxf(ct->p.y, ground_y(ct->p.x, ct->p.z));
@@ -1737,7 +1740,7 @@ static void seg_activate(Seg *g)
         // a trunk to search
         for (int i = 0; i < MAX_CONTS; i++)
             if (!conts[i].used) {
-                Cont *ct = &conts[i];
+                Cont *ct = &conts[i];memset(ct,0,sizeof *ct);
                 ct->used = true; ct->kind = CT_TRUNK; ct->stop = g->stop_slot; ct->car = ci;
                 ct->p = p; ct->key = world_key(g->k, 6, cd->slot); ct->searched = world_flag(ct->key);
                 break;

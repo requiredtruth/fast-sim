@@ -26,6 +26,19 @@ static uint32_t drop_key = DROP_BASE;
 static int ground_drop(Vector3 p, int kind);
 static int place_slot = -1;
 static float place_yaw;
+int hand_slot=0;
+static Slot parked_cargo[MAX_CARS][CARGO_SLOTS];
+static bool parked_loaded[MAX_CARS];
+static int hand_cargo_car=-1, hand_cargo_slot=-1, hand_cont=-1, hand_cont_slot=-1;
+static bool container_closed_kind(int kind);
+static void ensure_loot(int ci);
+static bool hand_receive(int item,int n);
+static bool physical_interact(void);
+static const char *physical_prompt(void);
+static int aimed_cargo_empty(int *ci);
+static Vector3 object_pos(int ci,int j);
+static Vector3 car_object_pos(int ci,int j);
+static Slot *car_items(int ci);
 static int visual_item=-1;
 static float visual_until;
 static uint32_t physical_loot_key;
@@ -119,7 +132,7 @@ static void give(int it, int n)
 {
     if (it < 0 || n <= 0) return;
     int left = pack_add(pack, PACK_SLOTS, it, n);
-    if (left > 0 && sv.home_car >= 0 && cars[sv.home_car].used && dist_xz(cars[sv.home_car].pos, peds[PLAYER].pos) < 12)
+    if (demo_active && left > 0 && sv.home_car >= 0 && cars[sv.home_car].used && dist_xz(cars[sv.home_car].pos, peds[PLAYER].pos) < 12)
         left = pack_add(cargo, CARGO_SLOTS, it, left);
     if (left > 0) {
         int ci = ground_drop(peds[PLAYER].pos, CT_BAG);
@@ -333,19 +346,22 @@ bool recipe_make(int r)
 
 // ---------------------------------------------------------------- loot
 
+static uint32_t loot_rng;
+static float loot_rand(float a,float b){loot_rng=hsh(loot_rng+0x9e3779b9u);return a+(b-a)*(loot_rng>>8)*(1.0f/16777216);}
+static uint32_t taken_key(uint32_t key,int j){return 0x80000000u|((key>>12&0xfffffu)<<10)|(((key>>8&15)==6?1u:0u)<<9)|((key&63)<<3)|(j&7);}
 static int roll_count(int kind)
 {
     switch (kind) {
-    case CT_FRIDGE: return 1 + (int)frand(0, 2.6f);
-    case CT_SHELF: return 1 + (int)frand(0, 3.4f);
-    case CT_CRATE: return 2 + (int)frand(0, 2.8f);
-    case CT_LOCKER: return 1 + (int)frand(0, 2.6f);
-    case CT_TRUNK: return (int)frand(0.6f, 3.6f);
-    case CT_DESK: return 1 + (int)frand(0, 2.2f);
-    case CT_TOOLBOX: return 1 + (int)frand(0, 3);
-    case CT_BAG: return 1 + (int)frand(0, 2.6f);
-    case CT_CORPSE: return 1 + (int)frand(0, 3);
-    case CT_BED: return (int)frand(0, 1.8f);
+    case CT_FRIDGE: return 1 + (int)loot_rand(0, 2.6f);
+    case CT_SHELF: return 1 + (int)loot_rand(0, 3.4f);
+    case CT_CRATE: return 2 + (int)loot_rand(0, 2.8f);
+    case CT_LOCKER: return 1 + (int)loot_rand(0, 2.6f);
+    case CT_TRUNK: return (int)loot_rand(0.6f, 3.6f);
+    case CT_DESK: return 1 + (int)loot_rand(0, 2.2f);
+    case CT_TOOLBOX: return 1 + (int)loot_rand(0, 3);
+    case CT_BAG: return 1 + (int)loot_rand(0, 2.6f);
+    case CT_CORPSE: return 1 + (int)loot_rand(0, 3);
+    case CT_BED: return (int)loot_rand(0, 1.8f);
     default: return 0;
     }
 }
@@ -353,6 +369,7 @@ static int roll_count(int kind)
 static void roll_loot(int ci)
 {
     Cont *c = &conts[ci];
+    loot_rng=hsh(world_seed^c->key^0x24a9f0b3u);
     memset(cont_items[ci], 0, sizeof cont_items[ci]);
     cont_rolled[ci] = c->key ? c->key : 1;
     int n = (int)roundf(roll_count(c->kind) * tune_loot);
@@ -361,14 +378,14 @@ static void roll_loot(int ci)
     for (int i = 0; i < nitems; i++) total += items[i].loot[c->kind];
     if (total <= 0) return;
     for (int k = 0; k < n; k++) {
-        float r = frand(0, total);
+        float r = loot_rand(0, total);
         int it = 0;
         for (; it < nitems - 1; it++) { r -= items[it].loot[c->kind]; if (r <= 0) break; }
         if (items[it].loot[c->kind] <= 0) continue;
         int cnt = 1;
-        if (items[it].kind == IK_AMMO) cnt = 3 + (int)frand(0, items[it].stack > 30 ? 10 : 6);
-        else if (!strcmp(items[it].id, "cash")) cnt = 5 + (int)frand(0, 40);
-        else if (items[it].stack >= 10 && frand(0, 1) < 0.4f) cnt = 2;
+        if (items[it].kind == IK_AMMO) cnt = 3 + (int)loot_rand(0, items[it].stack > 30 ? 10 : 6);
+        else if (!strcmp(items[it].id, "cash")) cnt = 5 + (int)loot_rand(0, 40);
+        else if (items[it].stack >= 10 && loot_rand(0, 1) < 0.4f) cnt = 2;
         pack_add(cont_items[ci], 8, it, cnt);
     }
 }
@@ -403,6 +420,13 @@ static int ground_drop(Vector3 p, int kind)
 void cont_drop(Vector3 p, int kind) { ground_drop(p, kind); }
 
 static uint32_t exhausted_key(uint32_t key) { return (key & ~0xF00u) | ((key & 0xF00u) + 0x800u); }
+static void ensure_loot(int ci){
+    Cont *c=&conts[ci];if(cont_rolled[ci]==(c->key?c->key:1))return;
+    roll_loot(ci);
+    if(c->key<DROP_BASE && c->key){
+        for(int j=0;j<8;j++) if(world_flag(exhausted_key(c->key))||world_flag(taken_key(c->key,j)))cont_items[ci][j].n=0;
+    }
+}
 
 static void finish_loot(void)
 {
@@ -424,7 +448,7 @@ static void loot_open(int ci)
         memset(cont_items[ci], 0, sizeof cont_items[ci]);
         cont_rolled[ci] = c->key;
     }
-    if (cont_rolled[ci] != (c->key ? c->key : 1)) roll_loot(ci);
+    ensure_loot(ci);
     for (int i = 0; i < 8; i++) loot_slots[i] = cont_items[ci][i];
     loot_ci = ci;
     ui_screen = UI_LOOT;
@@ -444,7 +468,10 @@ static void loot_open(int ci)
 static void loot_sync(void)
 {
     if (loot_ci < 0) return;
-    for (int i = 0; i < 8; i++) cont_items[loot_ci][i] = loot_slots[i];
+    for (int i = 0; i < 8; i++) {
+        if(cont_items[loot_ci][i].n>0 && loot_slots[i].n==0 && conts[loot_ci].key && conts[loot_ci].key<DROP_BASE)world_set_flag(taken_key(conts[loot_ci].key,i));
+        cont_items[loot_ci][i] = loot_slots[i];
+    }
 }
 
 bool loot_take(int slot)
@@ -452,7 +479,7 @@ bool loot_take(int slot)
     if (loot_ci < 0 || slot < 0 || slot >= 8 || loot_slots[slot].n <= 0) return false;
     Slot s = loot_slots[slot];
     int left = pack_add(pack, PACK_SLOTS, s.item, s.n);
-    if (left > 0 && sv.home_car >= 0 && cars[sv.home_car].used && dist_xz(cars[sv.home_car].pos, peds[PLAYER].pos) < 12)
+    if (demo_active && left > 0 && sv.home_car >= 0 && cars[sv.home_car].used && dist_xz(cars[sv.home_car].pos, peds[PLAYER].pos) < 12)
         left = pack_add(cargo, CARGO_SLOTS, s.item, left);
     if (left == s.n) { hud_msg("No room in the pack", 2); return false; }
     loot_slots[slot].n = left;
@@ -525,11 +552,10 @@ static void placement_confirm(void)
     Slot *slot = &pack[place_slot];
     Vector3 p;
     if (slot->n <= 0) { placement_cancel(); return; }
-    if (survive_trunk_target()) {
-        if(pack_add(cargo,CARGO_SLOTS,slot->item,1)==0) {
-            survive_use_visual(slot->item); slot->n--; placement_cancel(); sfx(S_PICKUP,peds[PLAYER].pos,.6f,.85f);
-        } else hud_msg("The trunk is full",2);
-        return;
+    int ci_car=-1,cell=aimed_cargo_empty(&ci_car);
+    if(cell>=0){
+        Slot *dst=car_items(ci_car);dst[cell]=(Slot){slot->item,1};
+        slot->n--;placement_cancel();sfx(S_PICKUP,peds[PLAYER].pos,.6f,.85f);return;
     }
     if (!placement_target(&p)) { hud_msg("Aim at dry ground or a flat surface in reach", 2); return; }
     if (estate_piece(slot->item)) {
@@ -621,11 +647,11 @@ bool car_claim(int ci)
     Car *c = &cars[ci];
     if (c->driver >= 0 && c->driver != PLAYER) return false;
     if (sv.home_car >= 0 && cars[sv.home_car].used) cars[sv.home_car].owned = false;
-    sv.home_car = ci;
+    survive_switch_car(ci);
     c->owned = true;
     if (c->key) { world_set_flag(world_key(c->key >> 12, 4, c->key & 255)); c->key = 0; }
     c->ai = AI_NONE;
-    say("The %s is yours now. Your trunk comes along", car_name(c->model));
+    say("The %s is yours now", car_name(c->model));
     return true;
 }
 
@@ -717,6 +743,167 @@ static int cargo_world_slot(void)
     return best;
 }
 
+// Five carry slots and physical items. The selected stack is the held object.
+static Slot *car_items(int ci){return ci==sv.home_car?cargo:parked_cargo[ci];}
+void survive_car_storage_reset(int ci){if(ci>=0&&ci<MAX_CARS){memset(parked_cargo[ci],0,sizeof parked_cargo[ci]);parked_loaded[ci]=false;}}
+void survive_switch_car(int ci){
+    if(ci<0||ci>=MAX_CARS||ci==sv.home_car)return;
+    if(sv.home_car>=0&&sv.home_car<MAX_CARS&&cars[sv.home_car].used){
+        memcpy(parked_cargo[sv.home_car],cargo,sizeof cargo);parked_loaded[sv.home_car]=true;
+    }
+    memcpy(cargo,parked_cargo[ci],sizeof cargo);sv.home_car=ci;
+}
+static void init_car_loot(int ci){
+    if(parked_loaded[ci])return;
+    parked_loaded[ci]=true;
+    for(int i=0;i<MAX_CONTS;i++)if(conts[i].used&&conts[i].kind==CT_TRUNK&&conts[i].car==ci){
+        ensure_loot(i);Slot *dst=car_items(ci);
+        for(int j=0;j<8;j++)if(cont_items[i][j].n>0){
+            int cell=-1;for(int k=0;k<CARGO_SLOTS;k++)if(!dst[k].n){cell=k;break;}
+            if(cell<0)break;dst[cell]=cont_items[i][j];cont_items[i][j].n=0;
+            if(conts[i].key&&conts[i].key<DROP_BASE)world_set_flag(taken_key(conts[i].key,j));
+        }
+        break;
+    }
+}
+void hand_select(int slot){if(slot>=0&&slot<PACK_SLOTS){hand_slot=slot;placement_cancel();}}
+static bool hand_receive(int it,int n){
+    if(it<0||it>=nitems||n<=0)return false;
+    // A physical pickup transfers a complete visible object/stack or nothing.
+    if(pack[hand_slot].n==0 || (pack[hand_slot].item==it&&pack[hand_slot].n+n<=items[it].stack)){
+        if(n>items[it].stack)return false;
+        pack[hand_slot].item=it;pack[hand_slot].n+=n;return true;
+    }
+    for(int i=0;i<PACK_SLOTS;i++)if((pack[i].n==0||pack[i].item==it)&&pack[i].n+n<=items[it].stack){
+        pack[i].item=it;pack[i].n+=n;hand_select(i);return true;
+    }
+    hud_msg("Hands full - place an item first",2);return false;
+}
+void hand_place(void){
+    if(peds[PLAYER].car>=0||pack[hand_slot].n<=0)return;
+    if(!placement_active())placement_begin(hand_slot);
+    placement_confirm();
+}
+void hand_use(void){
+    if(pack[hand_slot].n<=0)return;
+    int it=pack[hand_slot].item;placement_cancel();
+    if(item_use(it))survive_use_visual(it);
+}
+void hand_drop(void){if(pack[hand_slot].n>0){placement_cancel();pack_drop(hand_slot);}}
+static bool container_closed_kind(int k){return k==CT_FRIDGE||k==CT_LOCKER||k==CT_CRATE||k==CT_TOOLBOX;}
+static bool physical_kind(int k){return k==CT_SHELF||k==CT_DESK||k==CT_BAG||k==CT_CORPSE||container_closed_kind(k);}
+static Vector3 container_local(const Cont *c,Vector3 v){return Vector3Add(c->p,Vector3Transform(v,MatrixRotateY(c->yaw)));}
+static Vector3 object_pos(int ci,int j){
+    Cont *c=&conts[ci];
+    if(c->placed)return c->p;
+    if(c->kind==CT_BAG||c->kind==CT_CORPSE){
+        float a=j*2.39996f,r=j? .24f+.035f*j:0;
+        return Vector3Add(c->p,(Vector3){cosf(a)*r,.025f,sinf(a)*r});
+    }
+    float x=((j%4)-1.5f)*.19f,y=.16f+(j/4)*.48f,z=-.78f;
+    if(c->kind==CT_SHELF){x=((j%4)-1.5f)*.34f;y=.69f+(j/4)*.55f;z=-.70f;}
+    else if(c->kind==CT_DESK){x=((j%4)-1.5f)*.27f;y=.80f;z=-.74f-(j/4)*.32f;}
+    else if(c->kind==CT_CRATE){y=.11f+(j/4)*.20f;z=-.82f;}
+    else if(c->kind==CT_TOOLBOX){y=.19f+(j/4)*.31f;z=-.76f;}
+    return container_local(c,(Vector3){x,y,z});
+}
+static Vector3 car_object_pos(int ci,int j){
+    Car *c=&cars[ci];const CarModel *m=&car_models[c->model];Vector3 p=m->trunk_center;
+    // Five rows of eight stable local cargo positions travel with this car.
+    p.x+=((j%8)-3.5f)*m->trunk_width/8;
+    p.z+=((j/8)-2)*m->trunk_depth/5;
+    return Vector3Transform(p,car_matrix(c));
+}
+static bool rear_access(int ci){
+    if(ci<0||ci>=MAX_CARS||!cars[ci].used||fabsf(car_speed(&cars[ci]))>1||peds[PLAYER].car>=0)return false;
+    Car *c=&cars[ci];const CarModel *m=&car_models[c->model];if(m->trunk_width<=0)return false;
+    Vector3 w=Vector3Transform((Vector3){0,m->trunk_center.y,-m->size.z*.5f-.1f},car_matrix(c));
+    return dist_xz(w,peds[PLAYER].pos)<2.25f&&fabsf(w.y-peds[PLAYER].pos.y)<1.8f;
+}
+static bool cargo_access(int ci){return rear_access(ci)&&(cars[ci].trunk_open||cars[ci].model==CAR_PICKUP);}
+static int aimed_cargo_empty(int *ci){
+    int best=-1;float err=1000;*ci=-1;
+    for(int i=0;i<MAX_CARS;i++)if(cargo_access(i)){
+        init_car_loot(i);Slot *inv=car_items(i);
+        for(int j=0;j<CARGO_SLOTS;j++)if(!inv[j].n){Vector3 p=car_object_pos(i,j);p.y+=.06f;float q=aim_error(p,.16f);if(q<err){err=q;best=j;*ci=i;}}
+    }
+    return best;
+}
+enum { HAND_NONE,HAND_ITEM,HAND_CARGO,HAND_LID,HAND_CONTAINER,HAND_DOOR };
+static int hand_target_kind,hand_target_index,hand_target_part;
+static char hand_prompt[80];
+static const char *physical_prompt(void){
+    hand_target_kind=HAND_NONE;
+    if(demo_active||peds[PLAYER].car>=0||peds[PLAYER].state==PS_DEAD||peds[PLAYER].state==PS_RAGDOLL)return NULL;
+    float best=1000;
+    // Select actual object meshes at their world positions, not the nearest container.
+    for(int i=0;i<MAX_CONTS;i++){
+        Cont *c=&conts[i];
+        if(!c->used||!physical_kind(c->kind)||dist_xz(c->p,peds[PLAYER].pos)>3.2f)continue;
+        if(container_closed_kind(c->kind)&&!c->opened)continue;
+        ensure_loot(i);
+        for(int j=0;j<8;j++)if(cont_items[i][j].n>0){
+            Vector3 p=object_pos(i,j);p.y+=.10f;
+            float q=aim_error(p,.23f);
+            if(q<best){best=q;hand_target_kind=HAND_ITEM;hand_target_index=i;hand_target_part=j;}
+        }
+    }
+    for(int i=0;i<MAX_CARS;i++)if(cargo_access(i)){
+        init_car_loot(i);Slot *inv=car_items(i);
+        for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n>0){Vector3 p=car_object_pos(i,j);p.y+=.075f;float q=aim_error(p,.15f);if(q<best){best=q;hand_target_kind=HAND_CARGO;hand_target_index=i;hand_target_part=j;}}
+    }
+    if(hand_target_kind==HAND_ITEM||hand_target_kind==HAND_CARGO){
+        Slot s=hand_target_kind==HAND_ITEM?cont_items[hand_target_index][hand_target_part]:car_items(hand_target_index)[hand_target_part];
+        snprintf(hand_prompt,sizeof hand_prompt,"Pick up %s",items[s.item].name);return hand_prompt;
+    }
+    int side=0,ci=door_target(&side);
+    if(ci>=0){hand_target_kind=HAND_DOOR;hand_target_index=ci;hand_target_part=side;return cars[ci].door_open[side]?"Close door":"Open door";}
+    for(int i=0;i<MAX_CARS;i++)if(rear_access(i)){
+        Car *c=&cars[i];const CarModel *m=&car_models[c->model];
+        Vector3 w=Vector3Transform((Vector3){0,m->trunk_center.y+.25f,-m->size.z*.5f},car_matrix(c));
+        float q=aim_error(w,.6f);if(q<best){best=q;hand_target_kind=HAND_LID;hand_target_index=i;}
+    }
+    for(int i=0;i<MAX_CONTS;i++)if(conts[i].used&&container_closed_kind(conts[i].kind)&&dist_xz(conts[i].p,peds[PLAYER].pos)<2.6f){
+        Cont *c=&conts[i];Vector3 p=container_local(c,(Vector3){0,c->kind==CT_CRATE?.75f:c->kind==CT_TOOLBOX?.55f:1.05f,-.58f});
+        float q=aim_error(p,.60f);if(q<best){best=q;hand_target_kind=HAND_CONTAINER;hand_target_index=i;}
+    }
+    if(hand_target_kind==HAND_LID)return cars[hand_target_index].trunk_open?"Close hatch":"Open hatch";
+    if(hand_target_kind==HAND_CONTAINER)return conts[hand_target_index].opened?"Close compartment":"Open compartment";
+    return NULL;
+}
+static bool physical_interact(void){
+    if(!physical_prompt())return false;
+    int i=hand_target_index,j=hand_target_part;
+    switch(hand_target_kind){
+    case HAND_ITEM:{
+        Cont *c=&conts[i];Slot *s=&cont_items[i][j];
+        if(hand_receive(s->item,s->n)){
+            int it=s->item;s->n=0;
+            if(c->key<DROP_BASE&&c->key)world_set_flag(taken_key(c->key,j));
+            bool any=false;for(int k=0;k<8;k++)if(cont_items[i][k].n>0)any=true;
+            if(!any){if(c->key>=DROP_BASE&&c->kind==CT_BAG)c->used=false;else if(c->key)world_set_flag(exhausted_key(c->key));}
+            survive_use_visual(it);sfx(S_PICKUP,peds[PLAYER].pos,.6f,1);
+        }return true;}
+    case HAND_CARGO:{Slot *s=&car_items(i)[j];if(hand_receive(s->item,s->n)){int it=s->item;s->n=0;survive_use_visual(it);sfx(S_PICKUP,peds[PLAYER].pos,.6f,1);}return true;}
+    case HAND_LID:cars[i].trunk_open=!cars[i].trunk_open;init_car_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
+    case HAND_CONTAINER:conts[i].opened=!conts[i].opened;ensure_loot(i);sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
+    case HAND_DOOR:cars[i].door_open[j]=!cars[i].door_open[j];sfx(S_DOOR,peds[PLAYER].pos,.6f,1);return true;
+    default:return false;
+    }
+}
+static void cabinet_panel(Cont *c){
+    int kind=c->kind;float width=kind==CT_CRATE?1:kind==CT_LOCKER?.9f:.8f;
+    float height=kind==CT_FRIDGE?1.9f:kind==CT_LOCKER?1.95f:kind==CT_CRATE?.75f:.95f;
+    Color col=kind==CT_FRIDGE?(Color){224,225,216,255}:kind==CT_LOCKER?(Color){138,144,152,255}:kind==CT_CRATE?(Color){160,128,88,255}:(Color){176,36,32,255};
+    Matrix M=MatrixMultiply(MatrixRotateY(c->yaw),MatrixTranslate(c->p.x,c->p.y,c->p.z));
+    Matrix panel;
+    if(kind==CT_CRATE){
+        panel=MatrixMultiply(MatrixMultiply(MatrixScale(width,.065f,.8f),MatrixTranslate(0,0,.4f)),MatrixMultiply(MatrixRotateX(-c->open_angle),MatrixTranslate(0,height,-1.4f)));
+    }else{
+        panel=MatrixMultiply(MatrixMultiply(MatrixScale(width-.02f,height-.04f,.045f),MatrixTranslate(width*.5f,height*.5f,0)),MatrixMultiply(MatrixRotateY(-c->open_angle),MatrixTranslate(-width*.5f,0,-.58f)));
+    }
+    draw_mesh(estate_cube,MatrixMultiply(panel,M),col,MAT_PROP);
+}
 void survive_use_visual(int item) { visual_item=item; visual_until=(float)GetTime()+.95f; }
 bool survive_physical_menu_available(void) { return camera_first_person() && (world_loot_live() || home_rear()); }
 void survive_physical_menu(void) {
@@ -774,7 +961,7 @@ bool trade_sell(int slot)
     int price = trade_price(it, true);
     pack[slot].n--;
     pack_add(trade_stock, 12, it, 1);
-    pack_add(pack, PACK_SLOTS, cash, price);
+    give(cash,price);
     sfx(S_CASH, peds[PLAYER].pos, 0.6f, 1.2f);
     return true;
 }
@@ -851,13 +1038,15 @@ const char *survive_prompt(void)
     Ped *p = &peds[PLAYER];
     prompt_kind = PK_NONE;
     if (!p->used || p->state == PS_DEAD || p->state == PS_RAGDOLL || search_ci >= 0) return NULL;
+    if(!demo_active&&p->car<0){const char *physical=physical_prompt();if(physical)return physical;}
     const char *edit = estate_prompt();
     if (edit) return edit;
     if (p->car >= 0) {
+        if(!demo_active)return NULL;
         if (fabsf(car_speed(&cars[p->car])) < 1) { prompt_kind = PK_CAR; prompt_ci = p->car; return "Car and trunk"; }
         return NULL;
     }
-    if(camera_first_person() && !demo_active) {
+    if(camera_first_person() && demo_active) {
         int j=loot_world_slot();
         if(j>=0) { prompt_kind=PK_PHYSICAL_LOOT;prompt_ci=j;snprintf(prompt_buf,sizeof prompt_buf,"Take %s",items[loot_slots[j].item].name);return prompt_buf; }
         j=cargo_world_slot();
@@ -872,6 +1061,7 @@ const char *survive_prompt(void)
     if (ci >= 0) {
         Cont *c = &conts[ci];
         prompt_ci = ci;
+        if(!demo_active&&(physical_kind(c->kind)||c->kind==CT_TRUNK))return NULL;
         if (c->placed) { prompt_kind = PK_LOOT; return "Pick up item"; }
         switch (c->kind) {
         case CT_PUMP: prompt_kind = PK_PUMP; return "Hand-pump the tank";
@@ -894,7 +1084,7 @@ const char *survive_prompt(void)
     if (d >= 0) { prompt_kind = PK_DEER; prompt_ci = d; return "Butcher the deer"; }
     if (sv.camp_on && dist_xz(sv.camp_p, p->pos) < 3.2f) { prompt_kind = PK_CAMP; return sv.tent ? "Sleep in the tent" : "Rest by the fire"; }
     int car = car_near(p->pos, 4.5f);
-    if (car >= 0 && cars[car].ai != AI_COP) { prompt_kind = PK_CAR; prompt_ci = car; return car == sv.home_car ? "Car and trunk" : "Look over this car"; }
+    if (demo_active && car >= 0 && cars[car].ai != AI_COP) { prompt_kind = PK_CAR; prompt_ci = car; return car == sv.home_car ? "Car and trunk" : "Look over this car"; }
     if (near_pond(p->pos)) { prompt_kind = PK_POND; return pack_count(find_id("rod")) > 0 ? "Fish / fill bottles" : "Fill bottles"; }
     return NULL;
 }
@@ -929,6 +1119,7 @@ bool survive_search(int ci)
 void survive_interact(void)
 {
     if (placement_active()) { placement_confirm(); return; }
+    if(!demo_active&&physical_interact())return;
     if (estate_use(false)) return;
     Ped *p = &peds[PLAYER];
     survive_prompt();
@@ -949,6 +1140,7 @@ void survive_interact(void)
     case PK_TRUNK: cars[sv.home_car].trunk_open=!cars[sv.home_car].trunk_open; sfx(S_DOOR,p->pos,.6f,1); break;
     case PK_TRADE: trade_open(prompt_ci); break;
     case PK_SEARCH:
+        if(!demo_active){conts[prompt_ci].searched=true;ensure_loot(prompt_ci);return;}
         search_ci = prompt_ci;
         search_t = 0;
         ped_play(PLAYER, A_INTERACT);
@@ -1088,6 +1280,10 @@ void survive_tick(float dt)
         hud_big(stops[st].name, 3);
         hud_log_stop(stops[st].name, sv.km);
     }
+    // Physical contents are generated on proximity, never as a consequence of a search dialog.
+    if(!demo_active)for(int i=0;i<MAX_CONTS;i++)if(conts[i].used&&physical_kind(conts[i].kind)&&dist_xz(conts[i].p,p->pos)<26){
+        ensure_loot(i);if(container_closed_kind(conts[i].kind))conts[i].open_angle+=((conts[i].opened?1.35f:0)-conts[i].open_angle)*fminf(1,dt*10);
+    }
     // searching takes a moment
     if (search_ci >= 0) {
         search_t += dt;
@@ -1147,16 +1343,23 @@ static void item_draw(int item,Vector3 pos,float angle,bool preview) { item_draw
 void survive_draw(int pass)
 {
     estate_draw(pass);
-    if(world_loot_live()) for(int j=0;j<8;j++) if(loot_slots[j].n>0) item_draw_scaled(loot_slots[j].item,world_loot_pos(j),loot_yaw,j==loot_world_slot(),.8f);
-    int hc=sv.home_car;
-    if(hc>=0 && hc<MAX_CARS && cars[hc].used && (cars[hc].trunk_open || cars[hc].model==CAR_PICKUP) && car_models[cars[hc].model].trunk_width>0 && dist_xz(cars[hc].pos,cam.position)<30) {
-        Vector3 f=car_fwd(&cars[hc]); float yaw=atan2f(f.x,f.z);
-        int focus=cargo_world_slot();
-        for(int j=0;j<CARGO_SLOTS;j++) if(cargo[j].n>0) item_draw_scaled(cargo[j].item,cargo_world_pos(j),yaw,j==focus,.42f);
+    if(!demo_active){
+        for(int i=0;i<MAX_CONTS;i++){
+            Cont *c=&conts[i];if(!c->used||!physical_kind(c->kind)||dist_xz(c->p,cam.position)>26)continue;
+            if(container_closed_kind(c->kind)){cabinet_panel(c);if(c->open_angle<.30f)continue;}
+            if(cont_rolled[i]!=(c->key?c->key:1))continue;
+            for(int j=0;j<8;j++)if(cont_items[i][j].n>0)
+                item_draw_scaled(cont_items[i][j].item,object_pos(i,j),c->yaw,false,c->kind==CT_BAG||c->kind==CT_CORPSE?1:.72f);
+        }
+        for(int i=0;i<MAX_CARS;i++)if(cars[i].used&&car_models[cars[i].model].trunk_width>0&&dist_xz(cars[i].pos,cam.position)<30){
+            Slot *inv=car_items(i);Vector3 d=car_fwd(&cars[i]);float yaw=atan2f(d.x,d.z);
+            // Items remain fixed to the actual vehicle, visible through transparent hatches.
+            for(int j=0;j<CARGO_SLOTS;j++)if(inv[j].n>0)item_draw_scaled(inv[j].item,car_object_pos(i,j),yaw,false,.50f);
+        }
     }
     if(pass==PASS_MAIN && camera_first_person() && ui_screen==UI_NONE && !demo_active) {
         float remaining=visual_until-(float)GetTime();
-        int held=placement_active()?pack[place_slot].item:remaining>0?visual_item:-1;
+        int held=remaining>0?visual_item:pack[hand_slot].n>0?pack[hand_slot].item:-1;
         if(held>=0 || search_ci>=0) {
             Vector3 d=Vector3Normalize(Vector3Subtract(cam.target,cam.position));
             Vector3 right=Vector3Normalize(Vector3CrossProduct(d,(Vector3){0,1,0}));
@@ -1170,10 +1373,14 @@ void survive_draw(int pass)
         }
     }
     Vector3 target;
-    if (pass == PASS_MAIN && placement_target(&target)) item_draw(pack[place_slot].item, target, place_yaw, true);
+    if(pass==PASS_MAIN && placement_active()){
+        int ci=-1,j=aimed_cargo_empty(&ci);
+        if(j>=0)item_draw_scaled(pack[place_slot].item,car_object_pos(ci,j),place_yaw,true,.50f);
+        else if(placement_target(&target))item_draw(pack[place_slot].item,target,place_yaw,true);
+    }
     for (int i = 0; i < MAX_CONTS; i++) {
         Cont *c = &conts[i];
-        if (!c->used || c->kind != CT_BAG || dist_xz(c->p, cam.position) > 26) continue;
+        if (!demo_active || !c->used || c->kind != CT_BAG || dist_xz(c->p, cam.position) > 26) continue;
         if (c->key < DROP_BASE) {
             draw_mesh(prop_mesh[PROP_BAG], MatrixTranslate(c->p.x, c->p.y, c->p.z), WHITE, MAT_PROP);
             continue;
@@ -1217,7 +1424,8 @@ void survive_reset(uint32_t seed)
     memset(pack, 0, sizeof pack);
     memset(cargo, 0, sizeof cargo);
     memset(cont_rolled, 0, sizeof cont_rolled);
-    for (int i = 0; i < nstart; i++) pack_add(pack, PACK_SLOTS, start_kit[i].item, start_kit[i].n);
+    memset(parked_cargo,0,sizeof parked_cargo);memset(parked_loaded,0,sizeof parked_loaded);hand_slot=0;
+    for (int i = 0; i < nstart; i++) {int left=pack_add(pack,PACK_SLOTS,start_kit[i].item,start_kit[i].n);if(left)pack_add(cargo,CARGO_SLOTS,start_kit[i].item,left);}
     pack_add(cargo, CARGO_SLOTS, find_id("gas_can"), 1);
     pack_add(cargo, CARGO_SLOTS, find_id("jug"), 1);
     pack_add(cargo, CARGO_SLOTS, find_id("jerky"), 2);
@@ -1468,3 +1676,12 @@ bool game_load(void)
 }
 
 int loot_force(int ci) { loot_open(ci); ui_screen=UI_LOOT; return 0; }
+int survive_object_test(void){
+    if(PACK_SLOTS!=5||nitems<1)return 1;
+    Slot saved[PACK_SLOTS];memcpy(saved,pack,sizeof saved);memset(pack,0,sizeof pack);hand_slot=0;
+    int it=item_find("water");if(it<0||!hand_receive(it,1)||pack[hand_slot].n!=1)return 2;
+    for(int j=0;j<PACK_SLOTS;j++)pack[j]=(Slot){it,items[it].stack};
+    if(hand_receive(it,1))return 3;
+    memcpy(pack,saved,sizeof saved);hand_slot=0;
+    return 0;
+}
