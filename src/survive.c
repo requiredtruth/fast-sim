@@ -433,6 +433,12 @@ static void roll_loot(int ci)
         else if (items[it].stack >= 10 && loot_rand(0, 1) < 0.4f) cnt = 2;
         pack_add(cont_items[ci], 8, it, cnt);
     }
+    // Supply-bearing locations keep at least one usable drink or meal.
+    if(c->kind==CT_FRIDGE||c->kind==CT_SHELF||c->kind==CT_BAG){
+        bool drink=false,food=false;for(int j=0;j<8;j++)if(cont_items[ci][j].n){Item *t=&items[cont_items[ci][j].item];drink|=t->effect==E_DRINK&&t->value>=18&&t->sick<.15f;food|=t->effect==E_EAT&&t->value>=15&&t->sick<.15f;}
+        if(!drink)pack_add(cont_items[ci],8,find_id("water"),1+(c->kind==CT_FRIDGE));
+        if(!food&&c->kind!=CT_BAG)pack_add(cont_items[ci],8,find_id("soup"),1);
+    }
 }
 
 static int ground_drop(Vector3 p, int kind)
@@ -637,7 +643,7 @@ static void placement_confirm(void)
     if (slot->n <= 0) { placement_cancel(); return; }
     int ci_car=-1,cell=aimed_cargo_empty(&ci_car);
     if(demo_active){
-        if(!demo_place_authorized||preview_frames<8||preview_start<0||game_s-preview_start<.9f)return;
+        if(!demo_place_authorized||preview_frames<8||preview_start<0||game_s-preview_start<(demo_ground_build?.9f:.35f))return;
         if(demo_ground_build){if(cargo_aimed||!estate_piece(slot->item)||!placement_target(&p)||Vector3Distance(p,preview_point)>.08f)return;}
         else if(ci_car!=demo_place_car||cell<0||Vector3Distance(aim_cargo_point,preview_point)>.035f)return;
     }
@@ -1208,7 +1214,7 @@ int survive_demo_collect(int ci,int effect,Input *in){
     if(best<0)return 0;
     if(demo_pick_ci!=ci||demo_pick_part!=best){demo_pick_ci=ci;demo_pick_part=best;demo_pick_frames=0;demo_pick_since=-1;demo_pick_authorized=false;hand_select(slot);}
     Vector3 q=object_pos(ci,best);q.y+=.10f;demo_look_at(q,in);
-    if(physical_prompt()&&hand_target_kind==HAND_ITEM&&hand_target_index==ci&&hand_target_part==best&&demo_pick_frames>=6&&demo_pick_since>=0&&game_s-demo_pick_since>=.45f){
+    if(physical_prompt()&&hand_target_kind==HAND_ITEM&&hand_target_index==ci&&hand_target_part==best&&demo_pick_frames>=6&&demo_pick_since>=0&&game_s-demo_pick_since>=.20f){
         demo_pick_authorized=true;in->hit|=BTN_USE;in->held|=BTN_USE;return 2;
     }
     return 1;
@@ -1358,7 +1364,7 @@ bool survive_demo_store(int ci,int slot,Input *in){
     if(fabsf(remainderf(demo_place_yaw-place_yaw,2*PI))>.05f){placement_rotate();preview_frames=0;preview_start=-1;return true;}
     int target=-1,j=aimed_cargo_empty(&target);
     if(j<0&&fabsf(ey)<.012f&&fabsf(ep)<.012f&&game_s>demo_place_deadline-2.8f){placement_cancel();return false;}
-    if(j>=0&&target==ci&&fabsf(ey)<.009f&&fabsf(ep)<.009f&&preview_frames>=8&&preview_start>=0&&game_s-preview_start>=.9f&&Vector3Distance(aim_cargo_point,preview_point)<.035f){
+    if(j>=0&&target==ci&&fabsf(ey)<.009f&&fabsf(ep)<.009f&&preview_frames>=8&&preview_start>=0&&game_s-preview_start>=.35f&&Vector3Distance(aim_cargo_point,preview_point)<.035f){
         demo_place_authorized=true;in->hit|=BTN_USE;in->held|=BTN_USE;
     }
     return true;
@@ -1402,6 +1408,8 @@ bool survive_demo_layout_regression(void){
 static bool cargo_out_of_zone(int ci,int j){
     if(!local_cargo_placed[ci][j])return true;Slot s=car_items(ci)[j];int k=items[s.item].kind;Vector3 p=local_cargo_pos[ci][j];
     if(p.y>car_models[cars[ci].model].size.y)return false;
+    // Rugs are floor coverings, not furniture that needs wall alignment.
+    if(!strncmp(items[s.item].id,"rv_rug",6))return false;
     if(cars[ci].model==CAR_RV&&cargo_group(s.item)==3){const CarModel *m=&car_models[cars[ci].model];if(p.z<m->trunk_center.z-m->trunk_depth*.18f)return true;}
     if(cars[ci].model==CAR_RV){BoundingBox b=cargo_box(ci,j);const CarModel *m=&car_models[cars[ci].model];if(b.min.x<.28f&&b.max.x>-.28f&&b.min.z<m->trunk_center.z+m->trunk_depth*.5f-.48f)return true;}
     if(wall_facing_furniture(s.item)&&furniture_alignment(ci,s.item,p,local_cargo_yaw[ci][j])<.75f)return true;
@@ -1461,8 +1469,8 @@ void survive_demo_placement_fixture(void){
 // needs rather than blindly choosing the first item in the container.
 static float demo_item_priority(int it){
     Item *t=&items[it];float v=1.0f;
-    if(t->kind==IK_FOOD)v=sv.food<65?10:5;
-    if(t->kind==IK_DRINK)v=sv.water<70?12:6;
+    if(t->kind==IK_FOOD)v=(sv.food<75?18:9)+t->value*.10f-t->sick*25;
+    if(t->kind==IK_DRINK)v=(sv.water<80?28:15)+t->value*.12f-t->sick*30;
     if(t->kind==IK_MED)v=sv.bleed>.01f?13:4;
     if(t->kind==IK_FUEL||t->kind==IK_PART)v=5;
     if(!strcmp(t->id,"wood")||!strcmp(t->id,"lighter")||!strcmp(t->id,"matches"))v=7;
@@ -1702,7 +1710,7 @@ static float *pump_record(uint32_t key){
 static float pump_remaining(int ci){if(ci<0||ci>=MAX_CONTS||!conts[ci].used||conts[ci].kind!=CT_PUMP)return 0;float *n=pump_record(conts[ci].key);return n?*n:0;}
 bool survive_source_available(int ci){
     if(ci<0||ci>=MAX_CONTS||!conts[ci].used)return false;Cont *c=&conts[ci];
-    if(c->kind==CT_WELL)return pack_count(find_id("bottle"))>0;
+    if(c->kind==CT_WELL)return pack_count(find_id("bottle"))>0||(demo_active&&sv.water<78);
     if(c->kind!=CT_PUMP||pump_remaining(ci)<.05f)return false;
     int home=sv.home_car;
     return (home>=0&&cars[home].used&&dist_xz(cars[home].pos,c->p)<8&&cars[home].fuel_max-cars[home].fuel>.05f)||(pump_remaining(ci)>=12&&pack_count(find_id("gas_empty"))>0);
@@ -1830,7 +1838,9 @@ void survive_interact(void)
         else hud_msg("Bring a can or park a vehicle with tank space nearby",2);
         break;
     }
-    case PK_WELL: fill_bottles(true); break;
+    case PK_WELL:
+        if(demo_active&&sv.water<78){sv.water=fminf(100,sv.water+38);ped_play(PLAYER,A_INTERACT);sfx(S_PICKUP,p->pos,.6f,.75f);hud_msg("Drank clean water from the well",2);}
+        else fill_bottles(true);break;
     case PK_POND:
         if (pack_count(find_id("rod")) > 0 && pack_count(find_id("bottle")) == 0) {
             if (fish_t >= 0) break;
