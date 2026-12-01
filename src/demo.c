@@ -731,7 +731,7 @@ static bool move_belongings(Ped *p,Input *in){
     }
     if(ped_rv_inside()>=0){rv_leave(p,in);return true;}
     // Shut the old hatch before leaving it behind.
-    if(cars[old].trunk_open){Vector3 q=rear_point(old);if(distance(p->pos,q)>.5f)*in=walk_to(p,q);else survive_demo_close_rv(old,in);return true;}
+    if(cars[old].model!=CAR_PICKUP&&cars[old].trunk_open){Vector3 q=rear_point(old);if(distance(p->pos,q)>.5f)*in=walk_to(p,q);else survive_demo_close_rv(old,in);return true;}
     status="DEMO  /  ALL BELONGINGS MOVED - SWITCHING VEHICLES";
     Vector3 q=driver_approach(move_to);
     if(distance(p->pos,q)>.55f){*in=walk_to(p,q);return true;}
@@ -760,6 +760,7 @@ static bool check_shotgun(Ped *p,Input *in){
         weapon_check=true;next_weapon_check=game_s+60;
     }
     if(!weapon_check)return false;
+    if(!weapon_owned(W_SHOTGUN)){weapon_check=false;return false;}
     status="DEMO  /  CHECKING AND RELOADING SHOTGUN";
     if(p->weapon!=W_SHOTGUN){if(game_s>=action_pause){in->hit=BTN_NEXT;action_pause=game_s+.8f;}return true;}
     if(p->reload_s>0)return true;
@@ -882,8 +883,8 @@ static Input demo_control_inner(void)
     Ped *p = &peds[PLAYER];
     Car *car = p->car >= 0 && p->state == PS_IN_CAR ? &cars[p->car] : NULL;
     if (car){
-        if(!in_vehicle_last){in_vehicle_last=true;departing=true;depart_x=car->pos.x+world_ox;depart_z=car->pos.z+world_oz;depart_until=game_s+6;road_until=game_s+6;hatch_close_until=0;drive_last_progress=game_s;merge_active=false;escape_route=false;remember_area(car->pos);returning=false;walking_to=-1;walking_key=0;}
-        visit_active=false;nav_reset();return_variant=0;return_attempt_until=0;retreat_until=0;return drive(p, car);
+        if(!in_vehicle_last){in_vehicle_last=true;visit_active=false;departing=true;depart_x=car->pos.x+world_ox;depart_z=car->pos.z+world_oz;depart_until=game_s+6;road_until=game_s+6;hatch_close_until=0;drive_last_progress=game_s;merge_active=false;escape_route=false;remember_area(car->pos);returning=false;walking_to=-1;walking_key=0;}
+        nav_reset();return_variant=0;return_attempt_until=0;retreat_until=0;return drive(p, car);
     }
     if(in_vehicle_last&&p->state!=PS_EXITING){in_vehicle_last=false;if(stop_until<game_s)stop_until=game_s+65;}
     if (p->state == PS_ENTERING || p->state == PS_EXITING || p->state == PS_RAGDOLL) return in;
@@ -1038,7 +1039,7 @@ static Input demo_control_inner(void)
     if(home>=0&&cars[home].used&&needed_part(&cars[home])>=0){
         bool have=false;int effect=needed_part(&cars[home]);for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&items[pack[j].item].effect==effect)have=true;
         if(!have){
-            int replacement=-1;float best=45;for(int i=0;i<MAX_CARS;i++){Car *c=&cars[i];if(!c->used||i==home||c->driver>=0||c->ai==AI_WRECK||c->ai==AI_COP||needed_part(c)>=0)continue;float d=distance(p->pos,c->pos);if(d<best){best=d;replacement=i;}}
+            int replacement=-1;float best=1e9f;for(int i=0;i<MAX_CARS;i++){Car *c=&cars[i];if(!c->used||i==home||c->driver>=0||c->ai==AI_WRECK||c->ai==AI_COP||needed_part(c)>=0)continue;float d=distance(p->pos,c->pos);if(d>=45)continue;const CarModel *a=&car_models[cars[home].model],*b=&car_models[c->model];if(cargo_left()&&(b->trunk_width*b->trunk_depth<a->trunk_width*a->trunk_depth*.85f))continue;float score=d+(c->model==CAR_RV?0:15);if(score<best){best=score;replacement=i;}}
             if(replacement>=0){move_to=replacement;move_cell=move_slot=-1;move_variant=0;move_deadline=game_s+45;move_retry=game_s;nav_reset();return in;}
             if(game_s>=recovery_retry){recovery_retry=game_s+12;ntried=0;stops_left=6;returning=false;}
             status="DEMO  /  LOOKING FOR PARTS WITHOUT ABANDONING BELONGINGS";return in;
