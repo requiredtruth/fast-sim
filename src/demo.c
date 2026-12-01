@@ -46,6 +46,9 @@ static float move_retry, move_deadline, next_break, break_until, action_pause, n
 static bool smoking_break, weapon_check;
 static double visit_x,visit_z;
 static bool visit_active;
+static int survival_need=-1, survival_cell=-1, survival_variant;
+static float survival_retry, survival_search_at;
+static uint32_t survival_bad[32];static int survival_bad_next;
 static float rv_entry_until, hatch_close_until;
 static Vector3 build_spot,build_stance;
 static int sort_cell,sort_budget,meal_recipe,meal_stage,meal_retrieve,meal_item;
@@ -108,9 +111,9 @@ void demo_reset(void)
     walk_best = 1e9f;
     walk_deadline = 0;
     startup_loot=survive_demo_start_loot();load_slot=-1;load_baseline=0;pick_baseline=0;load_deadline=game_s+35;carry_until=0;initial_loading=startup_loot>=0;load_mask=0;batch_count=0;pickup_hold=0;collect_target=-1;collect_deadline=0;
-    starter_sort=sv.home_car>=0&&cars[sv.home_car].model==CAR_RV;sort_initial=starter_sort;sort_due=false;resume_loot=false;sort_cell=-1;sort_budget=CARGO_SLOTS;sort_until=game_s+220;meal_recipe=-1;meal_stage=0;meal_retrieve=-1;meal_item=-1;meal_until=meal_ready=0;next_meal=game_s+30;resume_key=0;
+    starter_sort=sv.home_car>=0&&cars[sv.home_car].model==CAR_RV;sort_initial=starter_sort;sort_due=false;resume_loot=false;sort_cell=-1;sort_budget=10;sort_until=game_s+65;meal_recipe=-1;meal_stage=0;meal_retrieve=-1;meal_item=-1;meal_until=meal_ready=0;next_meal=game_s+30;resume_key=0;
     load_try_until=sort_try_until=0;sort_variant=0;failed_load_mask=0;care_due=starter_sort;care_stage=0;care_cell=care_item=-1;built_camp=false;sort_skipped=0;sort_resume=false;rv_entry_until=hatch_close_until=0;initial_inspected=false;sort_pause_until=0;
-    move_to=move_cell=move_slot=-1;move_variant=0;move_retry=move_deadline=0;next_break=game_s+65;break_until=action_pause=next_weapon_check=0;smoking_break=weapon_check=false;visit_active=false;
+    move_to=move_cell=move_slot=-1;move_variant=0;move_retry=move_deadline=0;next_break=game_s+65;break_until=action_pause=next_weapon_check=0;smoking_break=weapon_check=false;visit_active=false;survival_need=survival_cell=-1;survival_variant=0;survival_retry=survival_search_at=0;memset(survival_bad,0,sizeof survival_bad);survival_bad_next=0;
     status = "DEMO  /  PREPARING SUPPLIES";
 }
 
@@ -119,10 +122,17 @@ static float angle_delta(float a, float b) { return remainderf(a - b, 2 * PI); }
 
 static bool meal_reserve(int it){const char *s=items[it].id;return (!strcmp(s,"shells")&&weapon_owned(W_SHOTGUN))||!strcmp(s,"cigs")|| !strcmp(s,"wood")||!strcmp(s,"lighter")||!strcmp(s,"matches")||!strcmp(s,"rice")||!strcmp(s,"beans")||!strcmp(s,"raw_meat")||!strcmp(s,"raw_fish")||!strcmp(s,"dirty_water");}
 static int free_hands(void){int n=0;for(int j=0;j<PACK_SLOTS;j++)if(!pack[j].n)n++;return n;}
-static unsigned stow_mask(void){unsigned m=0;for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&!meal_reserve(pack[j].item))m|=1u<<j;return m;}
+static bool essential_slot(int slot){
+    if(!pack[slot].n)return false;Item *t=&items[pack[slot].item];
+    if(t->effect!=E_DRINK&&t->effect!=E_EAT&&strcmp(t->id,"bottle"))return false;
+    if(!strcmp(t->id,"bottle"))return true;
+    for(int j=0;j<slot;j++)if(pack[j].n&&items[pack[j].item].effect==t->effect)return false;
+    return true;
+}
+static unsigned stow_mask(void){unsigned m=0;for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&!essential_slot(j))m|=1u<<j;return m;}
 static int organize_next(unsigned mask){
     int best=-1;float score=-1;
-    for(int j=0;j<PACK_SLOTS;j++)if((mask&(1u<<j))&&!(failed_load_mask&(1u<<j))&&pack[j].n){
+    for(int j=0;j<PACK_SLOTS;j++)if((mask&(1u<<j))&&!(failed_load_mask&(1u<<j))&&pack[j].n&&!essential_slot(j)){
         Item *it=&items[pack[j].item];float priority=it->weight+(it->kind==IK_FUEL?3:0);
         if(priority>score){score=priority;best=j;}
     }return best;
@@ -130,7 +140,7 @@ static int organize_next(unsigned mask){
 static bool use_slot(int effect)
 {
     for (int i = 0; i < PACK_SLOTS; i++) {
-        if (pack[i].n > 0 && items[pack[i].item].effect == effect) { int it=pack[i].item;hand_select(i);if(item_use(it)){survive_use_visual(it);return true;} }
+        if (pack[i].n > 0 && items[pack[i].item].effect == effect) { int it=pack[i].item;if(items[it].sick>.15f&&((effect==E_DRINK&&sv.water>12)||(effect==E_EAT&&sv.food>12)))continue;hand_select(i);if(item_use(it)){survive_use_visual(it);return true;} }
     }
     // Supplies in a vehicle must be physically retrieved on foot, not used remotely.
     return false;
@@ -139,8 +149,8 @@ static bool use_slot(int effect)
 static bool supplies(Ped *p, Car *car)
 {
     if (game_s < wait_until || sleeping() || survive_fluid_active()) return true;
-    if ((sv.water < 66 && use_slot(E_DRINK)) ||
-        (sv.food < 65 && use_slot(E_EAT)) ||
+    if ((sv.water < 80 && use_slot(E_DRINK)) ||
+        (sv.food < 75 && use_slot(E_EAT)) ||
         ((sv.bleed > .01f || p->health < 67) && (use_slot(E_BANDAGE) || use_slot(E_HEAL))) ||
         (sv.sick > 25 && use_slot(E_CURE))) {
         status = "DEMO  /  USING SUPPLIES";
@@ -166,7 +176,7 @@ static bool supplies(Ped *p, Car *car)
         if (selected < 0 || !recipe_make(selected)) return false;
         status = "DEMO  /  CRAFTING";
     }
-    wait_until = game_s + (car ? .9f : frand(2.4f,3.8f));
+    wait_until = game_s + (car ? .9f : frand(.65f,1.05f));
     return true;
 }
 
@@ -350,9 +360,10 @@ static Input drive(Ped *p, Car *car)
     }
     if (car->fuel < 7 && car_kmh(car) < 1) road_until = 0;
     if(departing&&game_s>=depart_until&&departure_distance(car->pos)>45)departing=false;
-    bool urgent=car->fuel<8||sv.water<25||sv.food<25;
-    int candidate=(!departing||urgent)&&game_s>=road_until?nearby_supplies(car->pos,urgent?80:70):-1;
+    bool urgent=car->fuel<8||sv.water<55||sv.food<48;
+    int candidate=(!departing||urgent)&&(urgent||game_s>=road_until)?nearby_supplies(car->pos,urgent?100:70):-1;
     bool stop=candidate>=0&&(!departing||urgent);
+    if(urgent&&sv.home_car==p->car&&(sv.water<55||sv.food<48)){for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&((sv.water<55&&items[cargo[j].item].effect==E_DRINK)||(sv.food<48&&items[cargo[j].item].effect==E_EAT)))stop=true;}
     if (stop&&maneuver_until<=game_s&&!merge_active) {
         if (fabsf(car_speed(car)) > 1.8f) { in.held = BTN_JUMP; return in; }
         in.hit = BTN_ENTER;
@@ -611,7 +622,7 @@ static Input walk_to(Ped *p,Vector3 target){
     nav_failed=false;
     // Jog on clear straight portions, walk the last metre and around corners.
     float mag=Clamp(d*1.5f,.18f,.56f);
-    if(d>1.25f&&nav.radius>=NAV_CLEAR&&nav_segment(p->pos,Vector3Lerp(p->pos,wp,fminf(1,1.35f/d))))mag=.67f;
+    if(d>1.25f&&nav.radius>=NAV_CLEAR&&nav_segment(p->pos,Vector3Lerp(p->pos,wp,fminf(1,1.35f/d))))mag=.86f;
     else if(d>1.65f)mag=.64f;
     return nav_motion(p->pos,wp,mag);
 }
@@ -768,6 +779,72 @@ static bool check_shotgun(Ped *p,Input *in){
     weapon_stow();weapon_check=false;action_pause=game_s+1.2f;return true;
 }
 
+// A separate, interruptible survival job. Never restart furniture sorting
+// while thirsty; remember failed approaches until the need is resolved.
+static int need_now(void){if(sv.water<60||(survival_need==E_DRINK&&sv.water<78))return E_DRINK;if(sv.food<48||(survival_need==E_EAT&&sv.food<68))return E_EAT;return -1;}
+static bool survival_rejected(uint32_t key){for(int j=0;j<32;j++)if(survival_bad[j]==key&&key)return true;return false;}
+static bool survival_job(Ped *p,Input *in){
+    int need=need_now();
+    if(need<0){if(survival_need>=0){survival_need=survival_cell=-1;walking_to=-1;walking_key=0;returning=false;nav_reset();}return false;}
+    if(need!=survival_need){
+        survival_need=need;survival_cell=-1;survival_variant=0;survival_retry=0;survival_search_at=0;memset(survival_bad,0,sizeof survival_bad);survival_bad_next=0;
+        placement_cancel();starter_sort=sort_due=sort_resume=false;sort_cell=-1;care_stage=meal_stage=0;break_until=0;weapon_check=false;weapon_stow();load_slot=-1;load_mask=0;returning=false;walking_to=-1;walking_key=0;nav_reset();
+    }
+    status=need==E_DRINK?"DEMO / PRIORITY: FINDING WATER":"DEMO / PRIORITY: FINDING FOOD";
+    if(game_s<wait_until)return true;
+    if(use_slot(need)){wait_until=game_s+.65f;survival_cell=-1;return true;}
+    int home=sv.home_car;
+    if(home>=0&&cars[home].used){
+        if(survival_cell<0&&game_s>=survival_retry){
+            for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&items[cargo[j].item].effect==need&&survive_demo_cargo_candidate(home,cargo[j].item,false)>=0){survival_cell=survive_demo_cargo_candidate(home,cargo[j].item,false);survival_variant=0;survival_search_at=game_s+12;nav_reset();break;}
+        }
+        if(survival_cell>=0){
+            if(!survive_demo_cargo_present(home,survival_cell)){survival_cell=-1;return true;}
+            if(game_s>=survival_search_at){survival_variant++;survival_search_at=game_s+8;nav_reset();}
+            if(survival_variant>=3){survival_cell=-1;survival_retry=game_s+45;}
+            else {if(move_access(p,home,survival_cell,in))return true;if(survive_demo_retrieve(home,survival_cell,in))return true;survival_variant++;nav_reset();return true;}
+        }
+    }
+    if(ped_rv_inside()>=0){rv_leave(p,in);return true;}
+    // A full hand can be cleared by physically stowing a nonessential stack.
+    // This is a single bounded attempt, not a retrieve/re-sort cycle.
+    if(free_hands()==0&&home>=0&&cars[home].used&&game_s>=survival_retry){
+        if(load_slot<0){load_slot=organize_next(stow_mask());survival_search_at=game_s+15;survival_variant=0;nav_reset();}
+        if(load_slot>=0){
+            if(!pack[load_slot].n){load_slot=-1;placement_cancel();nav_reset();return true;}
+            if(game_s<survival_search_at){if(move_access(p,home,-1,in))return true;if(survive_demo_store(home,load_slot,in))return true;survival_variant++;}
+            placement_cancel();load_slot=-1;survival_retry=game_s+30;
+        }
+    }
+    int ci=walking_to;
+    if(ci<0||ci>=MAX_CONTS||!conts[ci].used||conts[ci].key!=walking_key||survival_rejected(walking_key)){
+        ci=-1;float best=1e9f;
+        for(int j=0;j<MAX_CONTS;j++){
+            Cont *c=&conts[j];if(!c->used||survival_rejected(c->key))continue;
+            float d=distance(p->pos,c->p);if(d>120)continue;
+            bool well=need==E_DRINK&&c->kind==CT_WELL&&survive_source_available(j);
+            if(!well&&survive_demo_loot_score(j,need,true)<0)continue;
+            if(d<best){best=d;ci=j;}
+        }
+        walking_to=ci;walking_key=ci>=0?conts[ci].key:0;survival_variant=0;survival_search_at=game_s+22;approach_ready=false;nav_reset();
+    }
+    if(ci>=0){
+        if(!approach_ready){approach_goal=loot_approach(ci,survival_variant,p->pos);approach_ready=true;}
+        Vector3 door,q=approach_goal;bool inside=false;bool room=world_loot_room(ci,p->pos,&door,&inside);
+        if(room&&!inside)q=door;
+        if(distance(p->pos,q)>.48f&&game_s<survival_search_at&&!(nav_failed&&game_s>=nav.retry)){*in=walk_to(p,q);return true;}
+        if(distance(p->pos,q)<=.48f&&(!room||inside)&&game_s<survival_search_at){
+            if(conts[ci].kind==CT_WELL?survive_demo_fluid(ci,in):survive_demo_collect(ci,need,in)>0)return true;
+        }
+        survival_variant++;approach_ready=false;survival_search_at=game_s+12;nav_reset();
+        if(survival_variant>=5){survival_bad[survival_bad_next++%32]=walking_key;walking_to=-1;walking_key=0;}
+        return true;
+    }
+    // No viable local source. Return to the vehicle and look at the next stop,
+    // rather than repeatedly moving the same object in the RV.
+    survival_cell=-1;load_slot=-1;placement_cancel();returning=true;
+    return false;
+}
 static int choose_meal(void){
     for(int i=0;i<nrecipes;i++){Recipe *r=&recipes[i];if(!r->fire)continue;bool ok=true;
         for(int j=0;j<r->nin;j++)if(pack_count(r->in[j])<r->in_n[j])ok=false;
@@ -889,14 +966,16 @@ static Input demo_control_inner(void)
     if(in_vehicle_last&&p->state!=PS_EXITING){in_vehicle_last=false;if(stop_until<game_s)stop_until=game_s+65;}
     if (p->state == PS_ENTERING || p->state == PS_EXITING || p->state == PS_RAGDOLL) return in;
     if (search_ci >= 0||ped_rv_busy()) return in;
+    if(survive_fluid_active())return in;
+    if(need_now()>=0||survival_need>=0){if(survival_job(p,&in))return in;}
     if(game_s<action_pause)return in;
     if(move_to>=0){move_belongings(p,&in);return in;}
     if(ped_rv_inside()>=0&&load_slot<0&&!starter_sort){rv_leave(p,&in);return in;}
     if(survive_fluid_active()){status="DEMO  /  TRANSFERRING LIQUID - WAITING";return in;}
     if(survive_demo_pickups()>pick_baseline){
-        pick_baseline=survive_demo_pickups();pickup_hold=game_s+frand(1.5f,2.4f);failed_load_mask&=~(1u<<hand_slot);
+        pick_baseline=survive_demo_pickups();pickup_hold=game_s+frand(.20f,.45f);failed_load_mask&=~(1u<<hand_slot);
         if(walking_to>=0&&walking_to<MAX_CONTS&&conts[walking_to].used&&!survive_demo_has_item(walking_to,recovery_effect)){remember(conts[walking_to].key,900);walking_to=-1;walking_key=0;stops_left--;}
-        if(recovery_effect<0){if(initial_loading||!meal_reserve(pack[hand_slot].item))load_mask|=1u<<hand_slot;batch_count++;if(initial_loading||batch_count>=3||free_hands()==0){if(initial_loading&&starter_sort)load_mask|=stow_mask();if(!initial_loading){resume_loot=stops_left>0&&game_s<stop_until;resume_key=walking_key;}load_slot=organize_next(load_mask);if(load_slot>=0){carry_until=game_s+1.0f;load_baseline=survive_demo_placement_commits();load_deadline=game_s+40;load_variant=0;nav_reset();}}}
+        if(recovery_effect<0){if(!essential_slot(hand_slot))load_mask|=1u<<hand_slot;batch_count++;if(initial_loading||free_hands()==0){if(initial_loading&&starter_sort)load_mask|=stow_mask();if(!initial_loading){resume_loot=stops_left>0&&game_s<stop_until;resume_key=walking_key;}load_slot=organize_next(load_mask);if(load_slot>=0){carry_until=game_s+1.0f;load_baseline=survive_demo_placement_commits();load_deadline=game_s+40;load_variant=0;nav_reset();}}}
         startup_loot=-1;
     }
     if(game_s<pickup_hold){status="DEMO  /  HOLDING PICKED-UP ITEM";return in;}
@@ -919,7 +998,7 @@ static Input demo_control_inner(void)
             load_slot=organize_next(load_mask);
             if(load_slot>=0){load_baseline=survive_demo_placement_commits();carry_until=game_s+1.25f;load_deadline=game_s+35;load_variant=0;return in;}
             initial_loading=false;batch_count=0;returning=!resume_loot;
-            if(resume_loot&&sv.home_car>=0&&cars[sv.home_car].used&&cars[sv.home_car].model==CAR_RV){starter_sort=true;sort_initial=false;sort_resume=true;sort_skipped=0;sort_cell=-1;sort_budget=CARGO_SLOTS;sort_until=game_s+140;sort_try_until=0;}
+            // Keep scavenging after unloading; sort only once before departure.
             resume_loot=false;wait_until=game_s+.65f;return in;
         }
         if(game_s<carry_until){status="DEMO  /  HOLDING PICKED-UP ITEM";return in;}
@@ -951,7 +1030,7 @@ static Input demo_control_inner(void)
         else if(sort_initial){sort_initial=false;initial_inspected=ped_rv_inside()==home;sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+9;sort_pause_until=game_s+.45f;return in;}
         else{
             if(sort_cell>=0&&!survive_demo_cargo_present(home,sort_cell)){
-                failed_load_mask&=~(1u<<hand_slot);load_mask|=1u<<hand_slot;load_slot=hand_slot;load_baseline=survive_demo_placement_commits();load_deadline=game_s+25;carry_until=game_s+.7f;sort_cell=-1;sort_budget--;sort_variant=0;sort_try_until=0;return in;
+                failed_load_mask&=~(1u<<hand_slot);load_mask|=1u<<hand_slot;load_slot=hand_slot;load_baseline=survive_demo_placement_commits();load_deadline=game_s+25;carry_until=game_s+.7f;sort_skipped|=UINT64_C(1)<<sort_cell;sort_cell=-1;sort_budget--;sort_variant=0;sort_try_until=0;return in;
             }
             if(sort_cell<0){sort_cell=survive_demo_sort_candidate(home,sort_skipped);sort_variant=0;sort_try_until=game_s+8;}
             if(sort_cell>=0){
@@ -1035,7 +1114,7 @@ static Input demo_control_inner(void)
     }
     if(returning&&load_mask&&recovery_effect<0){load_slot=organize_next(load_mask);if(load_slot>=0){load_baseline=survive_demo_placement_commits();load_deadline=game_s+40;carry_until=game_s+.6f;load_variant=0;return in;}load_mask=0;batch_count=0;}
     int home = sv.home_car;
-    if(returning&&sort_due&&recovery_effect<0&&home>=0&&cars[home].used&&cars[home].model==CAR_RV){sort_due=false;starter_sort=true;sort_initial=false;sort_cell=-1;sort_budget=CARGO_SLOTS;sort_until=game_s+220;sort_try_until=0;sort_variant=0;sort_skipped=0;sort_resume=false;nav_reset();return in;}
+    if(returning&&sort_due&&need_now()<0&&sv.water>75&&sv.food>65&&recovery_effect<0&&home>=0&&cars[home].used&&cars[home].model==CAR_RV){sort_due=false;starter_sort=true;sort_initial=false;sort_cell=-1;sort_budget=10;sort_until=game_s+65;sort_try_until=0;sort_variant=0;sort_skipped=0;sort_resume=false;nav_reset();return in;}
     if(home>=0&&cars[home].used&&needed_part(&cars[home])>=0){
         bool have=false;int effect=needed_part(&cars[home]);for(int j=0;j<PACK_SLOTS;j++)if(pack[j].n&&items[pack[j].item].effect==effect)have=true;
         if(!have){
@@ -1096,6 +1175,6 @@ Input demo_control(void){
     // Keep continuous walking, aiming and driving responsive; insert human
     // beats only after an actual discrete interaction.
     if(peds[PLAYER].car<0&&(in.hit&(BTN_USE|BTN_ENTER|BTN_RELOAD|BTN_NEXT)))
-        action_pause=fmaxf(action_pause,game_s+frand(.75f,1.35f));
+        action_pause=fmaxf(action_pause,game_s+frand(.18f,.38f));
     return in;
 }
