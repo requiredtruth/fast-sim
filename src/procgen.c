@@ -880,6 +880,41 @@ static Mesh gun(int w)
     return mb_upload(&m);
 }
 
+// Distinct compact procedural meshes for packaged survival supplies.
+Mesh survival_supply_mesh[8];
+static Mesh supply_model(int kind){
+    MB m={0};RGBA body=rgba(0xf4f4f4,0),seam=rgba(0x777777,0),cap=rgba(0xd9d9d9,110);
+    switch(kind){
+    case 0: // juice carton with folded top and cap
+        mb_bevel(&m,V3(-.08f,0,-.06f),V3(.08f,.23f,.06f),.009f,body);
+        mb_box(&m,V3(-.075f,.19f,-.061f),V3(.075f,.21f,.061f),seam);
+        mb_cyl(&m,V3(.035f,.23f,0),V3(.035f,.25f,0),.025f,.025f,12,cap,cap,true);break;
+    case 1: // soft water pouch
+        mb_ellipsoid(&m,V3(0,.085f,0),V3(.10f,.085f,.035f),16,10,body);
+        mb_box(&m,V3(-.09f,0,-.024f),V3(.09f,.015f,.024f),seam);
+        mb_cyl(&m,V3(.065f,.15f,0),V3(.065f,.19f,0),.019f,.019f,12,cap,cap,true);break;
+    case 2: // reusable flattened flask
+        mb_bevel(&m,V3(-.11f,0,-.055f),V3(.11f,.22f,.055f),.025f,body);
+        mb_cyl(&m,V3(0,.22f,0),V3(0,.265f,0),.033f,.035f,16,seam,cap,true);break;
+    case 3: // tall slim beverage can
+        mb_cyl(&m,V3(0,0,0),V3(0,.24f,0),.051f,.051f,24,body,cap,true);
+        mb_cyl(&m,V3(0,.24f,0),V3(0,.248f,0),.049f,.049f,24,cap,cap,true);
+        mb_box(&m,V3(-.014f,.248f,-.009f),V3(.014f,.252f,.012f),seam);break;
+    case 4: // wrapped snack bar
+        mb_bevel(&m,V3(-.11f,0,-.045f),V3(.11f,.038f,.045f),.007f,body);
+        for(int i=-1;i<=1;i+=2)mb_box(&m,V3(i*.10f-.009f,0,-.047f),V3(i*.10f+.009f,.038f,.047f),seam);break;
+    case 5: // small sealed food cup
+        mb_cyl(&m,V3(0,0,0),V3(0,.105f,0),.052f,.075f,24,body,body,true);
+        mb_cyl(&m,V3(0,.105f,0),V3(0,.112f,0),.079f,.079f,24,cap,cap,true);break;
+    case 6: // bread roll
+        mb_ellipsoid(&m,V3(0,.055f,0),V3(.12f,.055f,.075f),18,12,body);
+        for(int i=-1;i<=1;i++)mb_box(&m,V3(i*.045f-.006f,.097f,-.026f),V3(i*.045f+.006f,.101f,.026f),seam);break;
+    default: // rectangular meal tray with sealed cover
+        mb_bevel(&m,V3(-.13f,0,-.085f),V3(.13f,.055f,.085f),.014f,body);
+        mb_box(&m,V3(-.125f,.055f,-.08f),V3(.125f,.061f,.08f),cap);
+        mb_box(&m,V3(-.006f,.061f,-.075f),V3(.006f,.064f,.075f),seam);break;
+    }return mb_upload(&m);
+}
 static Mesh item_model(int icon)
 {
     MB m = { 0 };
@@ -1715,6 +1750,7 @@ void assets_load(void)
     for (int i = W_PISTOL; i < W_COUNT; i++) gun_mesh[i] = gun(i);
     for (int i = 0; i < PROP_COUNT; i++) prop_mesh[i] = prop(i);
     for (int i = 0; i < ICON_COUNT; i++) item_mesh[i] = item_model(i);
+    for(int i=0;i<8;i++)survival_supply_mesh[i]=supply_model(i);
     build_clips();
 }
 
