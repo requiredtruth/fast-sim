@@ -54,6 +54,18 @@ Mesh catalog_item_mesh(int item)
 {
     if(item<0 || item>=nitems)return (Mesh){0};
     const char *id=items[item].id;
+    extern Mesh survival_supply_mesh[8];
+    static const char *const supply_ids[][5]={
+        {"orange_juice","apple_juice","coconut_water","milk",NULL},
+        {"water_pouch",NULL,NULL,NULL,NULL},
+        {"water_flask","canteen",NULL,NULL,NULL},
+        {"sparkling_water","energy","tomato_juice","soda",NULL},
+        {"granola_bar","candy","oat_biscuits","emergency_ration",NULL},
+        {"fruit_cup","yogurt_cup","instant_noodles",NULL,NULL},
+        {"bread_roll",NULL,NULL,NULL,NULL},
+        {"pasta_salad","sandwich","protein_pack","veggie_wrap","boiled_eggs"}
+    };
+    for(int g=0;g<8;g++)for(int j=0;j<5&&supply_ids[g][j];j++)if(!strcmp(id,supply_ids[g][j]))return survival_supply_mesh[g];
     static const char *const tools[]={"garden_hoe","watering_can","compost","hand_trowel"};
     for(int i=0;i<4;i++)if(!strcmp(id,tools[i]))return garden_tool_mesh[i];
     for(int i=0;i<14;i++)if(!strcmp(id,furniture_ids[i]))return furniture_mesh[i];
