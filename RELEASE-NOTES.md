@@ -1,3 +1,8 @@
-RV furniture now considers all four orientations and favors backs against walls; stronger same-item clustering and physical open-front fridge shelf storage for food/drinks. Rounded procedural first-person and character hands, finger and nail details, beveled vehicle bumpers and grille slats. Eight louder shuffled original music arrangements with bass, different tempos and transposition. Added 6 reference-inspired item definitions; full mechanical parity remains pending.
+## Human-paced autonomous longplay
 
-Existing food is now re-sorted into available fridge slots, with a geometry regression for both wall orientations and shelf bounds. Added rounded vehicle side mirrors and proper meshes for new shelf, counter and seat items.
+- The demo searches nearby stops more thoroughly, collects duplicates when capacity permits, and prioritizes shotgun shells and weapons.
+- Physical cargo transfer is required before claiming another vehicle. The demo prefers replacement vehicles with adequate cargo dimensions, uses the normal carry/aim/place controls and retains ownership of the original vehicle until its cargo is empty. Failed placement keeps belongings in hand and retries.
+- Longer, deliberate pickup and placement pauses, calmer walking, extended furniture sorting, aligned bags, and more thorough local scavenging.
+- Periodic scenic breaks, cigarette breaks when supplies are actually available, and shotgun reload checks via normal game controls. Existing cooking, eating, drinking and resting routines remain available.
+
+This changes demo behavior only; the normal player retains control. Android cold-launch and packaging checks run in the release workflow. Full longplay behavior requires runtime observation.
