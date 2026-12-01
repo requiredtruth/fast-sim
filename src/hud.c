@@ -388,10 +388,19 @@ static float smooth_fuel = -1;
 
 static void stat_row(float x, float y, int ic, Color col, float v, const char *label)
 {
-    float sz = 22 * S;
-    icon(ic, (Vector2){ x + sz / 2, y + sz / 2 }, sz, v < 0.2f ? (fmodf((float)GetTime(), 0.8f) < 0.4f ? DANGER : col) : col);
-    bar(rect(x + sz + 8 * S, y + sz * 0.3f, 120 * S, sz * 0.42f), v, v < 0.2f ? DANGER : v < 0.4f ? WARN : col);
-    (void)label;
+    float sz=22*S;v=Clamp(v,0,1);
+    Color accent=v<.2f?DANGER:v<.4f?WARN:col;
+    DrawCircleV((Vector2){x+sz*.5f,y+sz*.5f},12*S,(Color){35,40,45,220});
+    DrawCircleLines((int)(x+sz*.5f),(int)(y+sz*.5f),12*S,accent);
+    icon(ic,(Vector2){x+sz*.5f,y+sz*.5f},18*S,accent);
+    float left=x+30*S;char value[12];snprintf(value,sizeof value,"%d%%",(int)(v*100+.5f));
+    text(label,left,y-1*S,10*S,INK,0);
+    text(value,left+118*S,y-1*S,11*S,accent,2);
+    for(int j=0;j<12;j++){
+        float fraction=Clamp(v*12-j,0,1),px=left+j*10*S;
+        DrawRectangleRec(rect(px,y+13*S,8*S,7*S),(Color){48,53,60,220});
+        if(fraction>0)DrawRectangleRec(rect(px,y+13*S,8*S*fraction,7*S),accent);
+    }
 }
 
 static const char *clock_str(void)
