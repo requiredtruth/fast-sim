@@ -721,6 +721,9 @@ bool car_claim(int ci)
     if (ci < 0 || !cars[ci].used || ci == sv.home_car || cars[ci].ai == AI_WRECK) return false;
     Car *c = &cars[ci];
     if (c->driver >= 0 && c->driver != PLAYER) return false;
+    // Autoplay may only relinquish a vehicle after physically moving its cargo.
+    // Manual players remain free to leave a vehicle and its possessions behind.
+    if(demo_active&&sv.home_car>=0&&cars[sv.home_car].used){for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n)return false;}
     if (sv.home_car >= 0 && cars[sv.home_car].used) cars[sv.home_car].owned = false;
     survive_switch_car(ci);
     c->owned = true;
@@ -1250,6 +1253,7 @@ static bool cargo_ray_box(Vector3 o,Vector3 d,float end,BoundingBox b){
     }return t1>0;
 }
 static bool wall_facing_furniture(int it){const char *s=items[it].id;return !strncmp(s,"rv_chair",8)||!strncmp(s,"rv_sofa",7)||!strncmp(s,"rv_fridge",9)||!strncmp(s,"rv_cabinet",10)||!strncmp(s,"rv_counter",10)||!strncmp(s,"rv_stove",8)||!strncmp(s,"rv_shelf",8);}
+static bool soft_storage(int it){const char *s=items[it].id;return !strcmp(s,"backpack")||strstr(s,"bag")!=NULL||strstr(s,"suitcase")!=NULL;}
 static float furniture_alignment(int ci,int it,Vector3 q,float yaw){
     if(cars[ci].model!=CAR_RV||!wall_facing_furniture(it))return 0;
     const CarModel *m=&car_models[cars[ci].model];
@@ -1285,6 +1289,7 @@ static float demo_candidate_score(int ci,int it,Vector3 q,float yaw,int support)
     if(cars[ci].model==CAR_RV)zone+=z*(group==3?19:12);
     float score=zone-len*.8f+(same<9?6/(.35f+same):0)+(identical<9?7/(.35f+identical):0)+fminf(other,1)*.5f;
     score+=18*furniture_alignment(ci,it,q,yaw);
+    if(cars[ci].model==CAR_RV&&soft_storage(it))score+=edge*7+3*fabsf(cosf(yaw));
     if(support>=0){score+=3.0f;if(food_cargo(it)&&fridge_cargo(inv[support].item))score+=80;const char *id=items[inv[support].item].id;if(!strcmp(id,"rv_shelf")||!strncmp(id,"rv_table",8)||!strcmp(id,"rv_counter"))score+=3.0f;}
     if(cars[ci].model!=CAR_RV&&group!=3)score-=z*1.2f;
     return score;
@@ -1400,6 +1405,7 @@ static bool cargo_out_of_zone(int ci,int j){
     if(cars[ci].model==CAR_RV&&cargo_group(s.item)==3){const CarModel *m=&car_models[cars[ci].model];if(p.z<m->trunk_center.z-m->trunk_depth*.18f)return true;}
     if(cars[ci].model==CAR_RV){BoundingBox b=cargo_box(ci,j);const CarModel *m=&car_models[cars[ci].model];if(b.min.x<.28f&&b.max.x>-.28f&&b.min.z<m->trunk_center.z+m->trunk_depth*.5f-.48f)return true;}
     if(wall_facing_furniture(s.item)&&furniture_alignment(ci,s.item,p,local_cargo_yaw[ci][j])<.75f)return true;
+    if(cars[ci].model==CAR_RV&&soft_storage(s.item)&&fabsf(cosf(local_cargo_yaw[ci][j]))<.7f)return true;
     if(k==IK_FOOD||k==IK_DRINK){if(cars[ci].model==CAR_RV){Slot *inv=car_items(ci);BoundingBox b=cargo_box(ci,j);for(int n=0;n<CARGO_SLOTS;n++)if(inv[n].n&&local_cargo_placed[ci][n]&&fridge_cargo(inv[n].item)&&fridge_contains(cargo_box(ci,n),b))return false;for(int n=0;n<CARGO_SLOTS;n++)if(inv[n].n&&local_cargo_placed[ci][n]&&fridge_cargo(inv[n].item)&&fridge_space_for(ci,j,n))return true;}return p.x>.22f;}
     if(k==IK_PART||k==IK_FUEL||k==IK_TOOL)return p.x<-.22f;
     if(cargo_group(s.item)==3){const CarModel *m=&car_models[cars[ci].model];return fabsf(p.x)<m->trunk_width*.20f;}
@@ -1464,8 +1470,12 @@ static float demo_item_priority(int it){
     if(sv.home_car>=0&&cars[sv.home_car].used&&cars[sv.home_car].model==CAR_RV&&t->kind==IK_MAT&&(!strncmp(t->id,"rv_",3)||!strncmp(t->id,"fake_plant",10)||!strcmp(t->id,"picture_frame")||!strcmp(t->id,"music_player")||!strcmp(t->id,"mug"))){
         int owned=0;for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&cargo[j].item==it)owned+=cargo[j].n;v=owned?2:9;
     }
+    if(!strcmp(t->id,"shells"))v=weapon_owned(W_SHOTGUN)?16:7;
+    if(!strcmp(t->id,"shotgun"))v=weapon_owned(W_SHOTGUN)?3:12;
+    if(!strcmp(t->id,"cigs"))v=pack_count(it)>0?3:6;
     if(pack_count(it)>0)v-=2;
-    return v;
+    // Even duplicates remain collectible when the hands and cargo have space.
+    return fmaxf(.25f,v);
 }
 static int demo_fit_slot(Slot s){
     for(int k=0;k<PACK_SLOTS;k++)if(pack[k].n&&pack[k].item==s.item&&pack[k].n+s.n<=items[s.item].stack)return k;
