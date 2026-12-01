@@ -1,8 +1,7 @@
-## Human-paced autonomous longplay
+## Survival-first demo and expanded provisions
 
-- The demo searches nearby stops more thoroughly, collects duplicates when capacity permits, and prioritizes shotgun shells and weapons.
-- Physical cargo transfer is required before claiming another vehicle. The demo prefers replacement vehicles with adequate cargo dimensions, uses the normal carry/aim/place controls and retains ownership of the original vehicle until its cargo is empty. Failed placement keeps belongings in hand and retries.
-- Longer, deliberate pickup and placement pauses, calmer walking, extended furniture sorting, aligned bags, and more thorough local scavenging.
-- Periodic scenic breaks, cigarette breaks when supplies are actually available, and shotgun reload checks via normal game controls. Existing cooking, eating, drinking and resting routines remain available.
-
-This changes demo behavior only; the normal player retains control. Android cold-launch and packaging checks run in the release workflow. Full longplay behavior requires runtime observation.
+- Hunger and hydration interrupt furniture sorting, breaks, and optional projects. The demo preserves food and drink in the hotbar, seeks nearby sources, retrieves cargo supplies physically, drinks at wells, and moves on when local sources are inaccessible.
+- Reduced pickup, placement and interaction delays while retaining real aiming, wireframe confirmation and physical cargo transfers. No RV sorting between every loot batch; rugs stay on the floor instead of being repeatedly re-sorted.
+- Added 30 usable food and drink items with roadside loot weights and eight procedural packaging models. Supply-bearing containers receive fallback food or drink when space permits.
+- New labeled, segmented survival gauges with numeric percentages and low-condition colors.
+- Existing worlds, modes, controls and physical inventory are retained. Longplay survival and packaging require runtime validation.
