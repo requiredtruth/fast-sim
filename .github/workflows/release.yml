@@ -11,13 +11,21 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux, windows, web, android]
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
         run: |
           # Only the x86_64 C cross compiler is needed; avoid the extra i686/C++ packages.
           # Retry transient mirror errors and switch off the failing security mirror if needed.
-          packages=(ffmpeg gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64 libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev zip xvfb xauth)
+          packages=(ffmpeg zip)
+          case "${{ matrix.target }}" in
+            linux) packages+=(libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev xvfb xauth) ;;
+            windows) packages+=(gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64) ;;
+          esac
           apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=25 -o Acquire::https::Timeout=25)
           installed=false
           for attempt in 1 2 3; do
@@ -31,17 +39,36 @@ jobs:
             sleep $((attempt * 5))
           done
           [[ "$installed" == true ]]
-          git clone --depth 1 -b 5.5 https://github.com/raysan5/raylib deps/raylib
-          git clone --depth 1 https://github.com/emscripten-core/emsdk deps/emsdk
+      - name: Cache raylib source and static libraries
+        if: matrix.target != 'android'
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps/raylib
+            build/rl-*
+          key: raylib-5.5-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ hashFiles('build.sh') }}
+      - name: Fetch raylib
+        run: |
+          if [[ ! -d deps/raylib/src ]]; then git clone --depth 1 -b 5.5 https://github.com/raysan5/raylib deps/raylib; fi
+      - name: Cache Emscripten SDK
+        if: matrix.target == 'web'
+        uses: actions/cache@v4
+        with:
+          path: deps/emsdk
+          key: emsdk-3.1.74-${{ runner.os }}-${{ runner.arch }}
+      - name: Build Linux or Windows
+        if: matrix.target == 'linux' || matrix.target == 'windows'
+        run: bash build.sh ${{ matrix.target }}
+      - name: Browser
+        if: matrix.target == 'web'
+        run: |
+          if [[ ! -d deps/emsdk ]]; then git clone --depth 1 https://github.com/emscripten-core/emsdk deps/emsdk; fi
           deps/emsdk/emsdk install 3.1.74 > /dev/null
           deps/emsdk/emsdk activate 3.1.74 > /dev/null
-      - name: Linux and Windows
-        run: bash build.sh linux windows
-      - name: Browser
-        run: |
           source deps/emsdk/emsdk_env.sh
           bash build.sh web
       - name: Android
+        if: matrix.target == 'android'
         env:
           LONGROAD_SIGNING_KEY: ${{ secrets.LONGROAD_SIGNING_KEY }}
           LONGROAD_KEYSTORE_PASSWORD: ${{ secrets.LONGROAD_KEYSTORE_PASSWORD }}
@@ -54,11 +81,13 @@ jobs:
           fi
           bash build.sh android
       - name: Enable emulator acceleration
+        if: matrix.target == 'android'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android clean install and cold launch
+        if: matrix.target == 'android'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -68,6 +97,40 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash tools/android-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: LongRoad-${{ matrix.target }}
+          path: |
+            dist/*
+            build/android-smoke.log
+            build/smoke-*.log
+  publish:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: LongRoad-*
+          path: collected
+      - name: Collect build outputs
+        run: |
+          mkdir -p dist build
+          for target in linux windows web android; do
+            for file in collected/"$target"/dist/* collected/LongRoad-"$target"/dist/*; do
+              [[ -f "$file" ]] && cp "$file" dist/ || true
+            done
+          done
+          # Artifacts with only dist files may have dist as their root.
+          for target in linux windows web android; do
+            for file in collected/LongRoad-"$target"/*; do
+              [[ -f "$file" ]] && cp "$file" dist/ || true
+            done
+          done
+          for file in collected/LongRoad-*/build/*.log; do
+            [[ -f "$file" ]] && cp "$file" build/ || true
+          done
       - name: Check sizes
         run: |
           cd dist && sha256sum LongRoad.apk LongRoad.html LongRoad-linux-x64.tar.gz LongRoad-windows-x64.zip > SHA256SUMS.txt && ls -l
@@ -75,12 +138,11 @@ jobs:
           echo "total $total bytes"
           [[ $total -lt 100000000 ]]
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: LongRoad
           path: |
             dist/*
-            build/android-smoke.log
+            build/*.log
       - name: Publish the release
         if: github.ref == 'refs/heads/main'
         env:

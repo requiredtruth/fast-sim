@@ -82,7 +82,8 @@ static const float rural_loot_spacing=300.f;
 static const float foot_loot_radius=24.f;
 static uint32_t parking_key;
 static double parking_x,parking_z;
-static float parking_deadline;
+static float parking_deadline,parking_best,parking_progress_at;
+static int parking_recoveries;
 static uint32_t walking_key;
 static bool remembered(uint32_t key){if(!key)return false;for(int i=0;i<MEM_LOOT;i++)if(loot_memory[i].key==key&&loot_memory[i].until>game_s)return true;return false;}
 static void remember(uint32_t key,float seconds){if(!key)return;for(int i=0;i<MEM_LOOT;i++)if(loot_memory[i].key==key){loot_memory[i].until=game_s+seconds;return;}int i=mem_loot_next++%MEM_LOOT;loot_memory[i].key=key;loot_memory[i].until=game_s+seconds;}
@@ -105,7 +106,7 @@ void demo_reset(void)
 {
     nav_reset();approach_variant=0;approach_ready=false;start_variant=return_variant=retreat_attempt=load_variant=0;start_attempt_until=game_s+7;return_attempt_until=retreat_until=0;
     memset(loot_memory,0,sizeof loot_memory);memset(area_memory,0,sizeof area_memory);mem_loot_next=mem_area_next=0;
-    parking_key=0;parking_deadline=0;in_vehicle_last=departing=scout_blocked=false;depart_until=scout_until=stop_until=0;walking_key=0;
+    parking_key=0;parking_deadline=0;parking_best=1e9f;parking_progress_at=0;parking_recoveries=0;in_vehicle_last=departing=scout_blocked=false;depart_until=scout_until=stop_until=0;walking_key=0;
     road_until = game_s + 7;
     wait_until = 0;
     stuck = reverse_until = 0;recovery_begin=recovery_cooldown=drive_sample_at=0;drive_attempts=0;blocked_car=-1;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=-1e9f;merge_active=false;memset(bad_turn,0,sizeof bad_turn);bad_turn_next=0;escape_route=false;route_retry_at=0;progress_anchor=-1e9f;
@@ -428,7 +429,7 @@ static Input drive(Ped *p, Car *car)
             Vector3 access=parking_access(candidate,car->pos);
             if(!parking_key||parking_deadline<=0){
                 if(plan_parking(car,access,&park)){
-                    parking_key=conts[candidate].key;parking_x=park.x+world_ox;parking_z=park.z+world_oz;parking_deadline=game_s+48;
+                    parking_key=conts[candidate].key;parking_x=park.x+world_ox;parking_z=park.z+world_oz;parking_deadline=game_s+48;parking_best=distance(car->pos,park);parking_progress_at=game_s;parking_recoveries=0;
                     merge_active=false;escape_route=false;route_retry_at=0;maneuver_until=0;drive_last_progress=game_s;stuck=0;
                 }else if(urgent&&distance(car->pos,access)<foot_loot_radius)stop=true;
                 else{remember(conts[candidate].key,60);parking_key=0;parking_deadline=0;}
@@ -436,10 +437,11 @@ static Input drive(Ped *p, Car *car)
             if(parking_key&&parking_deadline>0){
                 park=(Vector3){(float)(parking_x-world_ox),0,(float)(parking_z-world_oz)};
                 float remaining=distance(car->pos,park),walk=distance(car->pos,access);
+                if(remaining<parking_best-.65f){parking_best=remaining;parking_progress_at=game_s;parking_recoveries=0;}
                 if(remaining<3.2f&&walk<foot_loot_radius){stop=true;merge_active=false;}
-                else if(game_s>=parking_deadline){
+                else if(game_s>=parking_deadline||game_s-parking_progress_at>14.f||parking_recoveries>=4){
                     if(walk<foot_loot_radius&&fabsf(car_speed(car))<1.f){stop=true;merge_active=false;}
-                    else{remember(parking_key,90);parking_key=0;parking_deadline=0;}
+                    else{remember(parking_key,120);parking_key=0;parking_deadline=0;maneuver_until=0;stuck=0;drive_last_progress=game_s;recovery_cooldown=game_s+1.5f;road_until=game_s+3.f;}
                 }else approaching=true;
             }
         }
@@ -472,7 +474,7 @@ static Input drive(Ped *p, Car *car)
     float speed = fabsf(car_speed(car));
     float target_speed = (world_kind == WORLD_CITY ? 10.5f : 19.0f) * (1 - fminf(.84f, fabsf(err)*.55f));
     if(merge_active)target_speed=fminf(target_speed,4.0f);
-    if(approaching){float remaining=distance(car->pos,park);target_speed=fminf(target_speed,parking_speed(remaining));if(remaining<32.f)target_speed=fminf(target_speed,5.f);if(fabsf(err)>1.15f)target_speed=0;}
+    if(approaching){float remaining=distance(car->pos,park);target_speed=fminf(target_speed,parking_speed(remaining));if(remaining<32.f)target_speed=fminf(target_speed,5.f);if(fabsf(err)>1.55f)target_speed=0;else if(fabsf(err)>1.0f)target_speed=fminf(target_speed,2.0f);}
     float signed_speed=car_speed(car);
     float front=drive_clearance(car,0,65,false);
     if(merge_active||fabsf(err)>.35f)front=fminf(front,drive_clearance(car,Clamp(err,-.65f,.65f),12,false));
@@ -480,8 +482,8 @@ static Input drive(Ped *p, Car *car)
     target_speed=fminf(target_speed,sqrtf(fmaxf(0,front-3.0f)*7.0f));
     if(front<4.5f)target_speed=fminf(target_speed,2.0f);
     if(game_s-drive_sample_at>=.6f){
-        float s=road_s(car->pos);if(world_kind==WORLD_CITY?distance(car->pos,drive_sample)>2.0f:s>road_best_s+2.0f){drive_last_progress=game_s;road_best_s=s;}
-        if((world_kind==WORLD_CITY?distance(car->pos,drive_sample)>3.0f:s>progress_anchor+12)&&signed_speed>2.5f&&front>7){drive_attempts=0;maneuver_count=0;progress_anchor=s;escape_route=false;}
+        float s=road_s(car->pos);if(approaching?game_s-parking_progress_at<1.2f:(world_kind==WORLD_CITY?distance(car->pos,drive_sample)>2.0f:s>road_best_s+2.0f)){drive_last_progress=game_s;road_best_s=s;}
+        if(!approaching&&(world_kind==WORLD_CITY?distance(car->pos,drive_sample)>3.0f:s>progress_anchor+12)&&signed_speed>2.5f&&front>7){drive_attempts=0;maneuver_count=0;progress_anchor=s;escape_route=false;}
         drive_sample=car->pos;drive_sample_at=game_s;
     }
     if(maneuver_until>0){
@@ -490,7 +492,7 @@ static Input drive(Ped *p, Car *car)
         float clearance=drive_clearance(car,0,5,maneuver_direction<0);
         bool blocked=clearance<.40f||game_s-maneuver_moved_at>1.45f;
         if(blocked||game_s>=maneuver_until||maneuver_travel>=maneuver_length){
-            if(blocked||maneuver_travel<maneuver_length*.60f)remember_turn(car);
+            if(blocked||maneuver_travel<maneuver_length*.60f||(approaching&&distance(car->pos,park)>=distance(maneuver_start,park)-.5f))remember_turn(car);
             maneuver_until=0;recovery_cooldown=game_s+.35f;in.held=BTN_JUMP;return in;
         }
         status=maneuver_direction<0?"DEMO  /  REVERSING ALONG CLEAR PATH":"DEMO  /  FOLLOWING PLANNED EXIT";
@@ -502,10 +504,14 @@ static Input drive(Ped *p, Car *car)
         return in;
     }
     if(game_s<route_retry_at){in.held=BTN_JUMP;status="DEMO  /  WAITING FOR A CLEAR ROUTE";return in;}
-    if(speed<1.0f&&(front<4.5f||fabsf(err)>.9f||game_s-drive_last_progress>3.5f))stuck+=DT;
+    // A clear, forward-facing route needs throttle, not an escape maneuver.
+    bool clear_forward=front>7.f&&fabsf(err)<1.15f&&target_speed>1.2f;
+    if(clear_forward&&signed_speed>=-.4f){stuck=0;}
+    else if(speed<1.0f&&(front<4.5f||fabsf(err)>1.15f||game_s-drive_last_progress>3.5f))stuck+=DT;
     else stuck=fmaxf(0,stuck-DT*2);
-    if(game_s>=recovery_cooldown&&(stuck>1.0f||((merge_active||front<7)&&speed<2.5f&&game_s-drive_last_progress>3))){
+    if(!clear_forward&&game_s>=recovery_cooldown&&(stuck>1.0f||((merge_active||front<7)&&speed<2.5f&&game_s-drive_last_progress>3))){
         stuck=0;float st=0,sg=1,len=0;
+        if(approaching)parking_recoveries++;
         if(!approaching&&maneuver_count>0&&maneuver_count%3==0){alternate_exit(car);aim=world_kind==WORLD_CITY?city_aim(car):highway_aim(car);}
         if(choose_maneuver(car,aim,&st,&sg,&len)){
             maneuver_steer=st;maneuver_direction=sg;maneuver_length=len;maneuver_travel=0;maneuver_pos=maneuver_start=car->pos;Vector3 mf=car_fwd(car);maneuver_start_yaw=atan2f(mf.x,mf.z);maneuver_moved_at=game_s;

@@ -1,3 +1,8 @@
+## v2.6.27 — Break reversing loops and parallelize builds
+
+- Measure approach progress against the actual parking target, not increasing road mileage. Continue driving forward on a clear aligned path, allow slow forward turns, remember ineffective maneuvers, and bound failed parking attempts so the RV can choose another destination rather than repeat the same reverse/forward cycle.
+- Build Linux, Windows, browser and Android concurrently; cache compatible desktop/web raylib libraries and the Emscripten SDK. Preserve all platform outputs, Android cold-launch checks, Linux regression gates, signing, combined size limits and release checksums.
+
 ## v2.6.26 — Drive to discoveries, then scavenge
 
 - Persistent roadside parking target, entrance-aware for buildings; samples clear shoulder pull-offs with RV footprint, terrain and vehicle clearance checks.
