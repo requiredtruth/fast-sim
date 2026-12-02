@@ -375,7 +375,7 @@ static void frame(void)
         }
         if(mode==MODE_DEAD&&!dead_handled&&survive_checkpoint_respawn()){
             ui_screen=UI_NONE;acc=0;memset(&pending,0,sizeof pending);
-            if(demo_active)demo_reset();
+            if(demo_active)demo_recover();
             else game_save();
         }
         if (mode == MODE_DEAD && !dead_handled) {
@@ -584,7 +584,13 @@ int main(int argc, char **argv)
             if(stack_test){pack[0]=(Slot){item_find("cash"),30};}
             if(organize_test){pack[0]=(Slot){item_find("water"),2};pack[1]=(Slot){item_find("beans"),2};pack[2]=(Slot){item_find("toolkit"),1};}
             camera_update(&(Input){0},DT);
-            if(loop_test){c->trunk_open=false;c->trunk_angle=0;demo_reset();}
+            if(loop_test){
+                // The loading test must exercise a stowable stack, not the sole
+                // emergency drink which the survival policy intentionally retains.
+                pack[0]=(Slot){item_find("toolkit"),1};
+                sv.food=sv.water=100;
+                c->trunk_open=false;c->trunk_angle=0;demo_reset();
+            }
         }
         if (t_hours >= 0) day_hours = t_hours;
         if (t_km > 0 && sv.home_car >= 0) {

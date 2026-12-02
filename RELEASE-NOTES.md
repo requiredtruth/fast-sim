@@ -7,3 +7,5 @@
 - MPH speedometer and mile-based trip, next-stop, and best-distance displays. Internal simulation and saved distances remain metric for compatibility.
 - Five new seeded enterable stop types: clinics, warehouses, cabins, rest areas, and transport depots. More shoulder encounters (breakdowns, scattered cargo, abandoned camp, two-car wreck, repair cache) and additional varied loose item types. Existing stops and content remain.
 - Added CI regression for high-speed impact survival, low-health impact survival, and RV checkpoint preserving cargo and progress. Existing Android cold-launch and build gates remain.
+
+- The starter pickup demonstration no longer drops the only food, water, or medical supply. The physical cargo-loading regression uses a toolkit and still requires exactly one real pickup and placement. Recovery does not drop any held items or restart starter sorting.

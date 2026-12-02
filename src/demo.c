@@ -93,6 +93,7 @@ static Vector3 retreat_goal;
 
 const char *demo_status(void) { return status ? status : "DEMO  /  GETTING READY"; }
 
+static bool resume_checkpoint;
 void demo_reset(void)
 {
     nav_reset();approach_variant=0;approach_ready=false;start_variant=return_variant=retreat_attempt=load_variant=0;start_attempt_until=game_s+7;return_attempt_until=retreat_until=0;
@@ -110,12 +111,14 @@ void demo_reset(void)
     ntried = 0;
     walk_best = 1e9f;
     walk_deadline = 0;
-    startup_loot=survive_demo_start_loot();load_slot=-1;load_baseline=0;pick_baseline=0;load_deadline=game_s+35;carry_until=0;initial_loading=startup_loot>=0;load_mask=0;batch_count=0;pickup_hold=0;collect_target=-1;collect_deadline=0;
+    startup_loot=resume_checkpoint?-1:survive_demo_start_loot();load_slot=-1;load_baseline=survive_demo_placement_commits();pick_baseline=survive_demo_pickups();load_deadline=game_s+35;carry_until=0;initial_loading=startup_loot>=0;load_mask=0;batch_count=0;pickup_hold=0;collect_target=-1;collect_deadline=0;
     starter_sort=sv.home_car>=0&&cars[sv.home_car].model==CAR_RV;sort_initial=starter_sort;sort_due=false;resume_loot=false;sort_cell=-1;sort_budget=10;sort_until=game_s+65;meal_recipe=-1;meal_stage=0;meal_retrieve=-1;meal_item=-1;meal_until=meal_ready=0;next_meal=game_s+30;resume_key=0;
     load_try_until=sort_try_until=0;sort_variant=0;failed_load_mask=0;care_due=starter_sort;care_stage=0;care_cell=care_item=-1;built_camp=false;sort_skipped=0;sort_resume=false;rv_entry_until=hatch_close_until=0;initial_inspected=false;sort_pause_until=0;
     move_to=move_cell=move_slot=-1;move_variant=0;move_retry=move_deadline=0;next_break=game_s+65;break_until=action_pause=next_weapon_check=0;smoking_break=weapon_check=false;visit_active=false;survival_need=survival_cell=-1;survival_variant=0;survival_retry=survival_search_at=0;memset(survival_bad,0,sizeof survival_bad);survival_bad_next=0;
-    status = "DEMO  /  PREPARING SUPPLIES";
+    if(resume_checkpoint){starter_sort=sort_initial=care_due=false;returning=true;wait_until=game_s+1.6f;status="DEMO / RECOVERED IN RV";}
+    else status = "DEMO  /  PREPARING SUPPLIES";
 }
+void demo_recover(void){resume_checkpoint=true;demo_reset();resume_checkpoint=false;}
 
 static float distance(Vector3 a, Vector3 b) { return hypotf(a.x - b.x, a.z - b.z); }
 static float angle_delta(float a, float b) { return remainderf(a - b, 2 * PI); }
@@ -985,7 +988,7 @@ static Input demo_control_inner(void)
         if(ped_rv_inside()==home){survive_sleep(3);status="DEMO / RESTING IN RV";return in;}
         if(distance(p->pos,cars[home].pos)<25&&rv_enter(p,home,&in))return in;
     }
-    if(game_s<action_pause)return in;
+    if(sleeping()||game_s<action_pause)return in;
     if(move_to>=0){move_belongings(p,&in);return in;}
     if(ped_rv_inside()>=0&&load_slot<0&&!starter_sort){rv_leave(p,&in);return in;}
     if(survive_fluid_active()){status="DEMO  /  TRANSFERRING LIQUID - WAITING";return in;}

@@ -1229,10 +1229,14 @@ int survive_demo_start_loot(void){
     placement_commits=0;
     if(sv.home_car<0||!cars[sv.home_car].used)return -1;
     Car *c=&cars[sv.home_car];const CarModel *m=&car_models[c->model];
-    int slot=-1;for(int i=0;i<PACK_SLOTS;i++)if(pack[i].n==1){slot=i;break;}
-    if(slot<0)for(int i=0;i<PACK_SLOTS;i++)if(pack[i].n){slot=i;break;}
+    int slot=-1;
+    for(int i=0;i<PACK_SLOTS;i++)if(pack[i].n){
+        Item *t=&items[pack[i].item];int e=t->effect;
+        if(e==E_DRINK||e==E_EAT||e==E_HEAL||e==E_BANDAGE||!strcmp(t->id,"bottle")||!strcmp(t->id,"sleeping_bag"))continue;
+        if(slot<0||pack[i].n<pack[slot].n)slot=i;
+    }
     if(slot<0)return -1;
-    // Lay one existing starter stack beside the parked car, conserving all items.
+    // Lay one nonessential starter stack beside the parked car, conserving all items.
     Vector3 q=Vector3Transform((Vector3){1.55f,0,-m->size.z*.5f-1.15f},car_matrix(c));
     q.y=ground_y(q.x,q.z)+.025f;
     int ci=ground_drop(q,CT_BAG);if(ci<0)return -1;

@@ -507,7 +507,7 @@ bool ped_respawn_rv(int ci){
     Ped *p=&peds[PLAYER];
     for(int j=0;j<MAX_CARS;j++)if(cars[j].used&&cars[j].driver==PLAYER)cars[j].driver=-1;
     p->pos=Vector3Transform(q,car_matrix(c));p->health=45.f;
-    extern void player_init(void);player_init();wardrobe_apply();
+    extern void player_init(void);player_init();
     rv_inside=ci;p->yaw=atan2f(car_fwd(c).x,car_fwd(c).z);cam_yaw=p->yaw;
     c->handbrake=true;weapon_stow();mode=MODE_PLAY;
     return true;
