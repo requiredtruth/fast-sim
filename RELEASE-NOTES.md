@@ -1,7 +1,9 @@
-## Survival-first demo and expanded provisions
+## Roadside survival and RV recovery (v2.6.25)
 
-- Hunger and hydration interrupt furniture sorting, breaks, and optional projects. The demo preserves food and drink in the hotbar, seeks nearby sources, retrieves cargo supplies physically, drinks at wells, and moves on when local sources are inaccessible.
-- Reduced pickup, placement and interaction delays while retaining real aiming, wireframe confirmation and physical cargo transfers. No RV sorting between every loot batch; rugs stay on the floor instead of being repeatedly re-sorted.
-- Added 30 usable food and drink items with roadside loot weights and eight procedural packaging models. Supply-bearing containers receive fallback food or drink when space permits.
-- New labeled, segmented survival gauges with numeric percentages and low-condition colors.
-- Existing worlds, modes, controls and physical inventory are retained. Longplay survival and packaging require runtime validation.
+- Vehicle/pedestrian collisions now inflict bounded injury, knockdown and fatigue on the player rather than instantly ending a trip. Repeated hits have a four-second grace period.
+- No randomly spawned moving traffic on rural roads or in autoplay. Manual city traffic, parked vehicles, and hostile encounters remain.
+- The demo RV carries a sleeping bag, enabling in-trip recovery inside the living area when a valid clear space remains. Recovery preserves the current seed, distance, cargo, and vehicle; the survivor wakes injured with enough basic needs to recover. A destroyed RV or removed bag invalidates the checkpoint. Demo sessions remain nonpersistent across app restarts.
+- AI prioritizes bleeding, serious injuries, hydration and food ahead of furniture work, retains a medical supply slot, and takes shorter rests without sleeping through dehydration or while driving. It seeks RV shelter when tired.
+- MPH speedometer and mile-based trip, next-stop, and best-distance displays. Internal simulation and saved distances remain metric for compatibility.
+- Five new seeded enterable stop types: clinics, warehouses, cabins, rest areas, and transport depots. More shoulder encounters (breakdowns, scattered cargo, abandoned camp, two-car wreck, repair cache) and additional varied loose item types. Existing stops and content remain.
+- Added CI regression for high-speed impact survival, low-health impact survival, and RV checkpoint preserving cargo and progress. Existing Android cold-launch and build gates remain.

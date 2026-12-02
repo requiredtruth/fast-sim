@@ -259,11 +259,16 @@ static float kind_weight(int kind, int biome)
         [STOP_TRADER] = { 9, 8, 8, 9, 9 },
         [STOP_RANGER] = { 2, 3, 10, 4, 10 },
         [STOP_GARAGE] = { 8, 8, 6, 8, 6 },
+        [STOP_CLINIC] = { 5, 7, 4, 5, 6 },
+        [STOP_WAREHOUSE] = { 7, 8, 5, 7, 5 },
+        [STOP_CABIN] = { 2, 6, 12, 3, 12 },
+        [STOP_REST] = { 9, 8, 6, 9, 7 },
+        [STOP_DEPOT] = { 7, 8, 5, 8, 6 },
     };
     return w[kind][biome];
 }
 
-static const float stop_R[STOP_COUNT] = { 0, 27, 22, 30, 36, 14, 22, 56, 18, 20, 24 };
+static const float stop_R[STOP_COUNT] = { 0, 27, 22, 30, 36, 14, 22, 56, 18, 20, 24, 19, 26, 16, 20, 25 };
 
 static StopDesc sd_cache[256];
 static bool sd_init;
@@ -329,7 +334,7 @@ static const char *name_a[24] = { "Coyote", "Silver", "Dry", "Lone", "Red", "Cop
 static const char *name_b[12] = { "Creek", "Springs", "Flats", "Ridge", "Gulch", "Well", "Butte", "Fork", "Bend", "Pass",
                                   "Valley", "Crossing" };
 static const char *kind_word[STOP_COUNT] = { "", "Gas", "Diner", "Motel", "Farm", "Pileup", "Campground", "", "Trading Post",
-                                             "Ranger Station", "Garage" };
+                                             "Ranger Station", "Garage", "Clinic", "Warehouse", "Cabin", "Rest Area", "Transport Depot" };
 
 static void stop_name(const StopDesc *d, char *out, int n)
 {
@@ -1263,6 +1268,55 @@ static void stop_build(StopDesc *d)
         lamp_add(V3(0, 4.5f, -5));
         break;
     }
+    case STOP_CLINIC: {
+        lot_surface(-16,-12,16,12,asph);
+        Mat out=M(L_PLAIN,0xe6e4dc),in=M(L_PLAIN,0xd0e2d8);
+        room(-8,-8,8,2,3.4f,out,in,M(L_SIDEWALK,0xbaccc7),0,2.f,true);
+        flat_roof(-8,-8,8,2,3.4f,M(L_METAL,0x8c9b99));
+        furniture(CT_LOCKER,V3(-6,0,-6.7f),PI);furniture(CT_LOCKER,V3(-4.5f,0,-6.7f),PI);
+        furniture(CT_BED,V3(5,0,-5),0);furniture(CT_DESK,V3(-4,0,0),0);furniture(CT_FRIDGE,V3(6.7f,0,-1.5f),-PI*.5f);
+        sbox(-.24f,3.65f,2.02f,.24f,4.65f,2.15f,M(L_PLAIN,0xc93232),M(L_PLAIN,0xc93232));
+        sbox(-.62f,3.92f,2.02f,.62f,4.38f,2.15f,M(L_PLAIN,0xc93232),M(L_PLAIN,0xc93232));
+        if(ri(2))car_add(CAR_VAN,V3(11,0,5),PI,false);
+        break;
+    }
+    case STOP_WAREHOUSE: {
+        lot_surface(-23,-16,23,16,gravel);
+        Mat out=M(L_METAL,0x87959b),in=M(L_CONCRETE,0xa5a3a0);
+        room(-12,-12,12,0,5.2f,out,in,M(L_CONCRETE,0x969896),0,4.5f,false);
+        flat_roof(-12,-12,12,0,5.2f,out);
+        for(int j=0;j<4;j++)furniture(j%2?CT_CRATE:CT_SHELF,V3(-9+j*5.5f,0,-10.5f),PI);
+        furniture(CT_TOOLBOX,V3(10,0,-4),-PI*.5f);furniture(CT_LOCKER,V3(-10,0,-3),PI*.5f);
+        car_add(CAR_PICKUP,V3(15,0,5),PI*.5f,false);
+        break;
+    }
+    case STOP_CABIN: {
+        lot_surface(-9,-9,9,10,gravel);
+        house(0,-3,7,6,ri(2)?0x9a7957:0x797b65,true);
+        furniture(CT_WELL,V3(5,0,5),0);cont_add(CT_BAG,V3(-5,0,4),0);
+        if(ri(2))car_add(CAR_JEEP,V3(-6,0,7),PI*.5f,false);
+        break;
+    }
+    case STOP_REST: {
+        lot_surface(-18,-12,18,12,asph);
+        Mat out=M(L_WOOD,0xa28d66),in=M(L_PLAIN,0xd6cdb7);
+        room(-6,-7,6,1,2.9f,out,in,M(L_SIDEWALK,0xc6bda9),0,1.8f,true);
+        gable_roof(-6,-7,6,1,2.9f,1.4f,M(L_SHINGLE,0x5a6455),out);
+        furniture(CT_LOCKER,V3(-4.7f,0,-6),PI);furniture(CT_SHELF,V3(4.5f,0,-6),PI);
+        furniture(CT_WELL,V3(9,0,2),0);cont_add(CT_BAG,V3(-9,0,4),0);lamp_add(V3(10,3,6));
+        if(ri(2))car_add(CAR_WAGON,V3(-12,0,7),PI,false);
+        break;
+    }
+    case STOP_DEPOT: {
+        lot_surface(-22,-14,22,16,asph);
+        Mat out=M(L_METAL,0x8c939c),in=M(L_CONCRETE,0xb1b4b5);
+        room(-9,-9,9,0,4.f,out,in,M(L_CONCRETE,0x999a9a),0,3.2f,false);
+        flat_roof(-9,-9,9,0,4.f,out);
+        furniture(CT_DESK,V3(-6,0,-7),PI);furniture(CT_TOOLBOX,V3(6,0,-7),PI);furniture(CT_LOCKER,V3(7,0,-3),-PI*.5f);
+        car_add(CAR_VAN,V3(-13,0,6),PI,false);car_add(CAR_PICKUP,V3(13,0,8),PI*.5f,ri(3)==0);
+        cont_add(CT_BAG,V3(3,0,5),0);cont_add(CT_CRATE,V3(-3,0,5),0);
+        break;
+    }
     }
     if (d->kind != STOP_WRECKS) {
         frame_set(V3((float)(d->px - cax), d->y, (float)(d->pz - caz)), d->yaw);
@@ -1646,22 +1700,32 @@ static void seg_build(int k)
     }
     // loose wrecks along the shoulders
     brng = h3(k, 41, 9) | 1;
-    if (k > START_K + 1 && d->kind == STOP_NONE && rf(0, 1) < 0.24f) {
-        int n = 1 + (rf(0, 1) < 0.3f);
+    if (k > START_K + 1 && d->kind == STOP_NONE && rf(0, 1) < 0.34f) {
+        // Seeded shoulder incidents: breakdown, scattered cargo, abandoned camp,
+        // two-car collision, or a roadside repair cache. Never spawn moving cars.
+        int incident=ri(5);
+        int n = incident==3?2:1;
         for (int i = 0; i < n; i++) {
             double s = k * SEG_LEN + rf(10, 118);
             float off = (rf(0, 1) < 0.5f ? 1 : -1) * rf(ASPH + 0.5f, ASPH + 9);
             float th2;
             Vector3 p = rel_at(s, off, &th2);
             car_add(ri(CAR_RAIDER), p, th2 + rf(-0.6f, 0.6f) + (rf(0, 1) < 0.5f ? PI : 0), rf(0, 1) < 0.35f);
-            if (rf(0, 1) < 0.4f) { fr_o = V3(0, 0, 0); cont_add(CT_BAG, Vector3Add(p, V3(rf(-3, 3), 0, rf(-3, 3))), 0); }
+            if(incident!=0||rf(0,1)<.4f){
+                int count=incident==1?3:incident==2?2:1;
+                for(int j=0;j<count;j++){
+                    Vector3 q=rel_at(s+4+j*2.6f,off+(off>0?2.2f:-2.2f),NULL);
+                    cont_add(incident==4?CT_TOOLBOX:incident==1?CT_CRATE:CT_BAG,q,th2);
+                }
+                if(incident==2){Vector3 q=rel_at(s+10,off+(off>0?3.f:-3.f),NULL);cont_add(CT_BED,q,th2);}
+            }
         }
     }
     // Independent seeded shoulder loot. Avoid lanes, buildings and scenery collision boxes.
     brng=h3(k,77,13)|1;frame_reset();
-    if(k>START_K+1&&d->kind==STOP_NONE&&rf(0,1)<.52f){
-        const char *const finds[]={"rv_chair","rv_table","rv_bed","rv_cabinet","rv_stove","rv_shelf","rv_lamp","rv_plant_pot","wooden_crate","camp_cooler","solar_panel","tire","gas_empty","toolkit","bucket","water","beans","cash","frying_pan","portable_lantern","picture_frame","coffee_pot","rv_rug","folding_cot","battery","rv_sofa","rv_fridge","rv_counter"};
-        int n=1+(rf(0,1)<.40f);float s=k*SEG_LEN+rf(24,94),side=ri(2)?1:-1;
+    if(k>START_K+1&&d->kind==STOP_NONE&&rf(0,1)<.68f){
+        const char *const finds[]={"rv_chair","rv_table","rv_bed","rv_cabinet","rv_stove","rv_shelf","rv_lamp","rv_plant_pot","wooden_crate","camp_cooler","solar_panel","tire","gas_empty","toolkit","bucket","water","beans","cash","frying_pan","portable_lantern","picture_frame","coffee_pot","rv_rug","folding_cot","battery","rv_sofa","rv_fridge","rv_counter","sleeping_bag","bandage","firstaid","jerky","mre","crackers","apple","pbutter","soup","peaches","chips","candy","dirty_water","siphon","lighter","matches","wood","rags","tent","jacket","gas_can","jug","patch","jack","oil","flashlight","rice","raw_meat","paint_blue","rv_wall_cabinet","rv_ladder","music_player","fake_plant_1"};
+        int n=1+(rf(0,1)<.55f)+(rf(0,1)<.20f);float s=k*SEG_LEN+rf(24,94),side=ri(2)?1:-1;
         for(int j=0;j<n;j++)for(int a=0;a<8;a++){
             float yaw;Vector3 q=rel_at(s+j*3.2f+a*2.2f,side*(ASPH+3.2f+rf(0,3)),&yaw);
             if(near_lot(q.x+cax,q.z+caz,k,3))continue;

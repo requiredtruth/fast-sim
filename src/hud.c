@@ -440,7 +440,7 @@ static void world_panel(void)
     const char *wx = weather_snow > 0.3f ? "SNOW" : weather_rain > 0.3f ? "RAIN" : weather_dust > 0.3f ? "DUST STORM" : weather_fog > 0.3f ? "FOG" : "CLEAR";
     snprintf(b, sizeof b, "%.0f C  %s", t, wx);
     text(b, x - 8 * S, 46 * S, 13 * S, t < 5 ? STEEL : t > 30 ? WARN : DIM, 2);
-    snprintf(b, sizeof b, "KM %.1f  %s", (s - world_start_s()) / 1000, world_kind == WORLD_CITY ? "Metro" : biome_name(biome_at(s)));
+    snprintf(b, sizeof b, "MI %.1f  %s", (s - world_start_s()) / 1609.344f, world_kind == WORLD_CITY ? "Metro" : biome_name(biome_at(s)));
     text(b, x - 8 * S, 68 * S, 13 * S, SAND, 2);
 }
 
@@ -461,7 +461,7 @@ static void next_stop(void)
     if (best < 0) return;
     char b[64];
     if (bd < 60) snprintf(b, sizeof b, "%s", stops[best].name);
-    else snprintf(b, sizeof b, "%s  %.1f KM", stops[best].name, bd / 1000);
+    else snprintf(b, sizeof b, "%s  %.1f MI", stops[best].name, bd / 1609.344f);
     float ts = 15 * S, w = text_w(b, ts) + 30 * S;
     Rectangle r = rect(W / 2 - w / 2, 12 * S, w, 30 * S);
     DrawRectangleRounded(r, 0.25f, 6, (Color){ 22, 90, 50, 230 });
@@ -477,9 +477,9 @@ static void car_gauges(void)
     Car *c = &cars[p->car];
     float cx = W / 2, by = H - (touch_ui ? 112 : 24) * S;
     char b[32];
-    snprintf(b, sizeof b, "%.0f", car_kmh(c));
+    snprintf(b, sizeof b, "%.0f", car_kmh(c)*.621371f);
     text(b, cx, by - 54 * S, 40 * S, INK, 1);
-    text("KM/H", cx, by - 8 * S, 11 * S, DIM, 1);
+    text("MPH", cx, by - 8 * S, 11 * S, DIM, 1);
     if (smooth_fuel < 0) smooth_fuel = c->fuel;
     smooth_fuel += (c->fuel - smooth_fuel) * 0.1f;
     float fx = cx - 210 * S;
@@ -1124,7 +1124,7 @@ static void map_screen(void)
     // the log
     float x = m.x + m.width + 20 * S, y = m.y;
     char b[80];
-    snprintf(b, sizeof b, "KM DRIVEN  %.1f", sv.km); text(b, x, y, 16 * S, SAND, 0); y += 28 * S;
+    snprintf(b, sizeof b, "MILES DRIVEN  %.1f", sv.km*.621371); text(b, x, y, 16 * S, SAND, 0); y += 28 * S;
     snprintf(b, sizeof b, "DAYS  %.1f", sv.days); text(b, x, y, 13 * S, INK, 0); y += 22 * S;
     snprintf(b, sizeof b, "STOPS VISITED  %d", sv.stops_seen); text(b, x, y, 13 * S, INK, 0); y += 22 * S;
     snprintf(b, sizeof b, "RAIDERS DOWN  %d", sv.kills); text(b, x, y, 13 * S, INK, 0); y += 22 * S;
@@ -1132,7 +1132,7 @@ static void map_screen(void)
     snprintf(b, sizeof b, "DANGER  %.0f%%", threat * 100); text(b, x, y, 13 * S, threat > 0.6f ? DANGER : WARN, 0); y += 34 * S;
     text("ALONG THE WAY", x, y, 13 * S, DIM, 0); y += 22 * S;
     for (int i = ntlog - 1; i >= 0 && y < f.y + f.height - 20 * S; i--) {
-        snprintf(b, sizeof b, "%5.1f  %s", tlog[i].km, tlog[i].name);
+        snprintf(b, sizeof b, "%5.1f  %s", tlog[i].km*.621371f, tlog[i].name);
         text(b, x, y, 11 * S, INK, 0);
         y += 18 * S;
     }
@@ -1371,12 +1371,12 @@ static void dead_screen(void)
     text("THE ROAD ENDS HERE", W / 2, H * 0.2f, 40 * S, (Color){ 240, 90, 70, 255 }, 1);
     char b[96];
     float y = H * 0.36f;
-    snprintf(b, sizeof b, "YOU MADE IT %.1f KM IN %.1f DAYS", sv.km, sv.days); text(b, W / 2, y, 20 * S, INK, 1); y += 40 * S;
+    snprintf(b, sizeof b, "YOU MADE IT %.1f MI IN %.1f DAYS", sv.km*.621371, sv.days); text(b, W / 2, y, 20 * S, INK, 1); y += 40 * S;
     snprintf(b, sizeof b, "%d STOPS  %d RAIDERS  %d THINGS MADE", sv.stops_seen, sv.kills, sv.crafted); text(b, W / 2, y, 15 * S, DIM, 1); y += 30 * S;
     int best = 0;
     char *t = plat_get("best_km");
     if (t) { best = atoi(t); free(t); }
-    snprintf(b, sizeof b, "BEST TRIP %.1f KM", fmaxf(best / 10.0f, sv.km)); text(b, W / 2, y, 15 * S, SAND, 1);
+    snprintf(b, sizeof b, "BEST TRIP %.1f MI", fmaxf(best / 10.0f, sv.km)*.621371f); text(b, W / 2, y, 15 * S, SAND, 1);
     float w = 320 * S;
     if (button(rect(W / 2 - w / 2, H * 0.62f, w, 54 * S), "CHOOSE WORLD", true)) open_world_menu();
     if (button(rect(W / 2 - w / 2, H * 0.62f + 64 * S, w, 54 * S), "TITLE", true)) { mode = MODE_TITLE; ui_screen = UI_TITLE; }

@@ -55,6 +55,8 @@ build_linux() {
         # Software-rendered visual release gate: fail on shader errors, missing meshes,
         # camera fallback, startup crashes, or missing screenshots before publishing an APK.
         if ! command -v xvfb-run >/dev/null; then sudo apt-get install -y -qq xvfb xauth; fi
+        timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 640x360 --quality 0 --play rv_recovery --shot "$OUT/LongRoad-rv-recovery.png" --at .1 2>&1 | tee build/smoke-rv-recovery.log
+        grep -q 'RV collision and checkpoint regression PASS' build/smoke-rv-recovery.log
         for scene in cockpit inspect; do
             timeout 180 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 LONGROAD_LDR=1 build/longroad --seed 42 --size 800x450 --quality 0 --play "$scene" --shot "$OUT/LongRoad-$scene.png" --at 0.1 2>&1 | tee "build/smoke-$scene.log"
             [[ -s "$OUT/LongRoad-$scene.png" ]]

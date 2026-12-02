@@ -124,7 +124,7 @@ static bool meal_reserve(int it){const char *s=items[it].id;return (!strcmp(s,"s
 static int free_hands(void){int n=0;for(int j=0;j<PACK_SLOTS;j++)if(!pack[j].n)n++;return n;}
 static bool essential_slot(int slot){
     if(!pack[slot].n)return false;Item *t=&items[pack[slot].item];
-    if(t->effect!=E_DRINK&&t->effect!=E_EAT&&strcmp(t->id,"bottle"))return false;
+    if(t->effect!=E_DRINK&&t->effect!=E_EAT&&t->effect!=E_HEAL&&t->effect!=E_BANDAGE&&strcmp(t->id,"bottle"))return false;
     if(!strcmp(t->id,"bottle"))return true;
     for(int j=0;j<slot;j++)if(pack[j].n&&items[pack[j].item].effect==t->effect)return false;
     return true;
@@ -162,9 +162,12 @@ static bool supplies(Ped *p, Car *car)
     } else if (!car && sv.warmth < 57 && !sv.camp_fire && pack_count(item_find("wood")) >= 2 &&
                item_use(item_find("wood"))) {
         status = "DEMO  /  LIGHTING A CAMPFIRE";
-    } else if (sv.rest < 43) {
+    } else if (sv.rest < 43 && sv.water>35 && sv.food>25) {
+        if(car&&fabsf(car_speed(car))>1.f)return false;
         if (!car && !sv.tent && pack_count(item_find("tent"))) item_use(item_find("tent"));
-        survive_sleep(7);
+        // Never sleep through dehydration or while a vehicle is moving.
+        float hours=fminf(4.f,fminf((sv.water-25)/3.5f,(sv.food-15)/2.2f));
+        survive_sleep(fmaxf(1.f,hours));
         status = "DEMO  /  RESTING";
     } else {
         if(car||meal_stage||starter_sort)return false;
@@ -235,7 +238,7 @@ static int nearby_supplies(Vector3 from, float max_range)
         if (!c->used || c->kind == CT_TRADER || c->kind == CT_BENCH || remembered(c->key)) continue;
         float range=distance(c->p,from);if(range>=max_range)continue;
         if(visit_active&&peds[PLAYER].car<0&&recovery_effect<0&&hypot(c->p.x+world_ox-visit_x,c->p.z+world_oz-visit_z)>75)continue;
-        int want=recovery_effect>=0?recovery_effect:sv.water<55?E_DRINK:sv.food<48?E_EAT:-1;
+        int want=recovery_effect>=0?recovery_effect:sv.bleed>.04f?E_BANDAGE:sv.water<55?E_DRINK:peds[PLAYER].health<45?E_HEAL:sv.food<48?E_EAT:-1;
         if(c->kind==CT_PUMP||c->kind==CT_WELL){if(!survive_source_available(i)||(want>=0&&!((want==E_FUEL&&c->kind==CT_PUMP)||(want==E_DRINK&&c->kind==CT_WELL))))continue;}
         else if(survive_demo_loot_score(i,want,peds[PLAYER].car<0)<0)continue;
         bool used = false;
@@ -361,7 +364,7 @@ static Input drive(Ped *p, Car *car)
     }
     if (car->fuel < 7 && car_kmh(car) < 1) road_until = 0;
     if(departing&&game_s>=depart_until&&departure_distance(car->pos)>45)departing=false;
-    bool urgent=car->fuel<8||sv.water<55||sv.food<48;
+    bool urgent=car->fuel<8||sv.water<55||sv.food<48||sv.bleed>.04f||p->health<45;
     int candidate=(!departing||urgent)&&(urgent||game_s>=road_until)?nearby_supplies(car->pos,urgent?100:70):-1;
     bool stop=candidate>=0&&(!departing||urgent);
     if(urgent&&sv.home_car==p->car&&game_s>=survival_retry&&(sv.water<55||sv.food<48)){for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&((sv.water<55&&items[cargo[j].item].effect==E_DRINK)||(sv.food<48&&items[cargo[j].item].effect==E_EAT)))stop=true;}
@@ -782,7 +785,14 @@ static bool check_shotgun(Ped *p,Input *in){
 
 // A separate, interruptible survival job. Never restart furniture sorting
 // while thirsty; remember failed approaches until the need is resolved.
-static int need_now(void){if(sv.water<60||(survival_need==E_DRINK&&sv.water<78))return E_DRINK;if(sv.food<48||(survival_need==E_EAT&&sv.food<68))return E_EAT;return -1;}
+static int need_now(void){
+    if(sv.bleed>.04f)return E_BANDAGE;
+    if(sv.water<60||(survival_need==E_DRINK&&sv.water<78))return E_DRINK;
+    if(peds[PLAYER].health<45||(survival_need==E_HEAL&&peds[PLAYER].health<65))return E_HEAL;
+    if(sv.food<48||(survival_need==E_EAT&&sv.food<68))return E_EAT;
+    return -1;
+}
+static bool need_matches(int need,int effect){return need==effect||((need==E_BANDAGE||need==E_HEAL)&&(effect==E_BANDAGE||effect==E_HEAL));}
 static bool survival_rejected(uint32_t key){for(int j=0;j<32;j++)if(survival_bad[j]==key&&key)return true;return false;}
 static bool survival_job(Ped *p,Input *in){
     int need=need_now();
@@ -791,13 +801,13 @@ static bool survival_job(Ped *p,Input *in){
         survival_need=need;survival_cell=-1;survival_variant=0;survival_retry=0;survival_search_at=0;memset(survival_bad,0,sizeof survival_bad);survival_bad_next=0;
         placement_cancel();starter_sort=sort_due=sort_resume=false;sort_cell=-1;care_stage=meal_stage=0;break_until=0;weapon_check=false;weapon_stow();load_slot=-1;load_mask=0;returning=false;walking_to=-1;walking_key=0;nav_reset();
     }
-    status=need==E_DRINK?"DEMO / PRIORITY: FINDING WATER":"DEMO / PRIORITY: FINDING FOOD";
+    status=need==E_DRINK?"DEMO / PRIORITY: FINDING WATER":need==E_EAT?"DEMO / PRIORITY: FINDING FOOD":"DEMO / PRIORITY: TREATING INJURIES";
     if(game_s<wait_until)return true;
-    if(use_slot(need)){wait_until=game_s+.65f;survival_cell=-1;return true;}
+    if(use_slot(need)||((need==E_HEAL||need==E_BANDAGE)&&use_slot(need==E_HEAL?E_BANDAGE:E_HEAL))){wait_until=game_s+.65f;survival_cell=-1;return true;}
     int home=sv.home_car;
     if(home>=0&&cars[home].used){
         if(survival_cell<0&&game_s>=survival_retry){
-            for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&items[cargo[j].item].effect==need&&survive_demo_cargo_candidate(home,cargo[j].item,false)>=0){survival_cell=survive_demo_cargo_candidate(home,cargo[j].item,false);survival_variant=0;survival_search_at=game_s+12;nav_reset();break;}
+            for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&need_matches(need,items[cargo[j].item].effect)&&survive_demo_cargo_candidate(home,cargo[j].item,false)>=0){survival_cell=survive_demo_cargo_candidate(home,cargo[j].item,false);survival_variant=0;survival_search_at=game_s+12;nav_reset();break;}
         }
         if(survival_cell>=0){
             if(!survive_demo_cargo_present(home,survival_cell)){survival_cell=-1;return true;}
@@ -968,7 +978,13 @@ static Input demo_control_inner(void)
     if (p->state == PS_ENTERING || p->state == PS_EXITING || p->state == PS_RAGDOLL) return in;
     if (search_ci >= 0||ped_rv_busy()) return in;
     if(survive_fluid_active())return in;
+    if((p->health<75||sv.bleed>.01f)&&(use_slot(E_BANDAGE)||use_slot(E_HEAL))){status="DEMO / TREATING INJURIES";wait_until=game_s+.65f;return in;}
     if(need_now()>=0||survival_need>=0){if(survival_job(p,&in))return in;}
+    if(need_now()<0&&sv.rest<35&&sv.water>45&&sv.food>35&&survive_rv_checkpoint()){
+        int home=sv.home_car;
+        if(ped_rv_inside()==home){survive_sleep(3);status="DEMO / RESTING IN RV";return in;}
+        if(distance(p->pos,cars[home].pos)<25&&rv_enter(p,home,&in))return in;
+    }
     if(game_s<action_pause)return in;
     if(move_to>=0){move_belongings(p,&in);return in;}
     if(ped_rv_inside()>=0&&load_slot<0&&!starter_sort){rv_leave(p,&in);return in;}

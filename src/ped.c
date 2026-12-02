@@ -494,6 +494,24 @@ bool ped_ladder_use(int ci){
     ladder_car=ci;ladder_down=roof_car==ci;ladder_t=0;ladder_start=peds[PLAYER].pos;roof_car=-1;
     return true;
 }
+bool ped_respawn_rv(int ci){
+    if(ci<0||ci>=MAX_CARS||!cars[ci].used||cars[ci].model!=CAR_RV||cars[ci].health<=0||fabsf(car_speed(&cars[ci]))>1.f)return false;
+    Car *c=&cars[ci];const CarModel *m=&car_models[c->model];
+    Vector3 q={0,m->trunk_center.y+.015f,0};bool found=false;
+    float lo=m->trunk_center.z-m->trunk_depth*.5f+.23f,hi=m->trunk_center.z+m->trunk_depth*.5f-.23f;
+    for(float z=lo;z<=hi&&!found;z+=.20f)for(int j=0;j<5&&!found;j++){
+        q.x=(j==0?0:(j%2?1:-1)*((j+1)/2)*.24f);q.z=z;
+        if(fabsf(q.x)<m->trunk_width*.5f-.22f&&survive_rv_walk_clear(ci,q))found=true;
+    }
+    if(!found)return false;
+    Ped *p=&peds[PLAYER];
+    for(int j=0;j<MAX_CARS;j++)if(cars[j].used&&cars[j].driver==PLAYER)cars[j].driver=-1;
+    p->pos=Vector3Transform(q,car_matrix(c));p->health=45.f;
+    extern void player_init(void);player_init();wardrobe_apply();
+    rv_inside=ci;p->yaw=atan2f(car_fwd(c).x,car_fwd(c).z);cam_yaw=p->yaw;
+    c->handbrake=true;weapon_stow();mode=MODE_PLAY;
+    return true;
+}
 int ped_rv_inside(void){return rv_inside>=0&&rv_inside<MAX_CARS&&cars[rv_inside].used&&cars[rv_inside].model==CAR_RV?rv_inside:-1;}
 bool ped_rv_busy(void){return rv_cross>=0;}
 int ped_rv_target(void){

@@ -373,6 +373,11 @@ static void frame(void)
             pending.hit = 0;
             acc -= DT;
         }
+        if(mode==MODE_DEAD&&!dead_handled&&survive_checkpoint_respawn()){
+            ui_screen=UI_NONE;acc=0;memset(&pending,0,sizeof pending);
+            if(demo_active)demo_reset();
+            else game_save();
+        }
         if (mode == MODE_DEAD && !dead_handled) {
             dead_handled = true;
             if (demo_active) { want_demo = true; next_world = world_kind; }
@@ -507,6 +512,19 @@ int main(int argc, char **argv)
             memset(pack,0,sizeof saved);pack[0]=(Slot){beans,1};sv.camp_fire=60;sv.camp_p=peds[PLAYER].pos;
             if(recipe<0||hot<0||!recipe_make(recipe)||pack_count(beans)!=0||pack_count(hot)!=1){fprintf(stderr,"Cooking regression failed\\n");return 2;}
             memcpy(pack,saved,sizeof saved);sv.camp_fire=fire;sv.camp_p=old;fprintf(stderr,"Cooking regression PASS\\n");
+        }
+        if(play&&!strcmp(script,"rv_recovery")){
+            demo_active=true;new_game(seed?seed:42);start_play();
+            int ci=sv.home_car;Ped *p=&peds[PLAYER];
+            if(!survive_rv_checkpoint()){fprintf(stderr,"Missing RV sleeping bag\n");return 2;}
+            p->health=100;car_player_impact(40,(Vector3){12,5,0},-1);
+            if(p->health<=0||p->health>=100||mode==MODE_DEAD){fprintf(stderr,"Impact survival failed\n");return 2;}
+            p->health=12;car_player_impact(40,(Vector3){12,5,0},-1);
+            if(p->health<=0||mode==MODE_DEAD){fprintf(stderr,"Low-health impact survival failed\n");return 2;}
+            sv.km=7;unsigned seed_before=world_seed;Slot old[CARGO_SLOTS];memcpy(old,cargo,sizeof old);
+            ped_damage(PLAYER,1000,(Vector3){0},-1,-1);
+            if(!survive_checkpoint_respawn()||ped_rv_inside()!=ci||p->health<=0||world_seed!=seed_before||sv.km!=7||memcmp(old,cargo,sizeof old)){fprintf(stderr,"RV checkpoint recovery failed\n");return 2;}
+            fprintf(stderr,"RV collision and checkpoint regression PASS\n");CloseWindow();return 0;
         }
         bool trip_test=play&&!strcmp(script,"trip");float trip_start=0;int trip_exits=0;bool trip_in=false;
         if(trip_test){demo_active=true;new_game(seed?seed:42);start_play();demo_reset();Ped *p=&peds[PLAYER];Car *c=&cars[sv.home_car];p->car=sv.home_car;p->state=PS_IN_CAR;c->driver=PLAYER;pv[PLAYER].sit=1;p->pos=c->pos;trip_start=road_s(c->pos);trip_in=true;camera_update(&(Input){0},DT);}

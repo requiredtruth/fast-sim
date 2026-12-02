@@ -854,6 +854,20 @@ static void car_vs_car(int a, int b)
     }
 }
 
+void car_player_impact(float speed, Vector3 impulse, int attacker)
+{
+    Ped *p=&peds[PLAYER];
+    if(!p->used||p->state==PS_DEAD)return;
+    // A runover injures, knocks down and exhausts the survivor, not an instant game over.
+    float dmg=fminf(38.f,fmaxf(0.f,p->health-8.f));
+    dmg=fminf(dmg,clampf(speed*3.f,6.f,38.f));
+    float len=Vector3Length(impulse);
+    if(len>10.f)impulse=Vector3Scale(impulse,10.f/len);
+    ped_damage(PLAYER,dmg,impulse,attacker,-1);
+    sv.rest=fmaxf(0,sv.rest-fminf(14.f,speed*.6f));
+    hud_msg("Vehicle impact - injured, get to safety",3);
+}
+
 static void car_vs_peds(int ci)
 {
     Car *c = &cars[ci];
@@ -874,8 +888,14 @@ static void car_vs_peds(int ci)
         Vector3 dir = Vector3Normalize(V(c->vel.x, 0, c->vel.z));
         Vector3 imp = Vector3Add(Vector3Scale(dir, sp * 0.9f), V(0, 2.5f + sp * 0.18f, 0));
         int attacker = c->driver >= 0 ? c->driver : -1;
-        ped_hit_cd[i] = 0.6f;
-        ped_damage(i, dmg, imp, attacker, -1);
+        if(i==PLAYER){
+            if(ped_rv_inside()==ci||ped_roof_car()==ci)continue;
+            ped_hit_cd[i]=4.0f;
+            car_player_impact(sp,imp,attacker);
+        }else{
+            ped_hit_cd[i]=0.6f;
+            ped_damage(i,dmg,imp,attacker,-1);
+        }
         c->vel = Vector3Scale(c->vel, 0.97f);
         sfx(S_BODYFALL, p->pos, 0.8f, 1);
         fx_burst(FX_BLOOD, V(p->pos.x, p->pos.y + 1, p->pos.z), dir, 6);
@@ -1539,7 +1559,9 @@ static void manage_population(void)
     Vector3 pf = focus();
     bool initial = !popped || ticks < 90;
     int nt = count_ai(AI_TRAFFIC);
-    int want = threat > 0.6f ? 1 : (world_kind==WORLD_CITY?TRAFFIC_TARGET:2);
+    // Rural survival and autoplay are quiet abandoned roads. Keep the optional
+    // populated city in manual play, plus parked vehicles and hostile encounters.
+    int want = !demo_active&&world_kind==WORLD_CITY ? (threat>.6f?1:TRAFFIC_TARGET) : 0;
     int budget = initial ? 1 : (ticks % (world_kind==WORLD_CITY?120:360) == 0 ? 1 : 0);
     for (int k = 0; k < budget && nt < want; k++)
         if (try_spawn_traffic(pf, initial ? 200 : 300)) nt++;

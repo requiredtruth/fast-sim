@@ -116,7 +116,7 @@ typedef struct { Vector3 p; int nb[4], n; int light; } WalkNode;
 
 enum { BIOME_DESERT, BIOME_PLAINS, BIOME_FOREST, BIOME_BADLANDS, BIOME_SNOW, BIOME_COUNT };
 enum { STOP_NONE, STOP_GAS, STOP_DINER, STOP_MOTEL, STOP_FARM, STOP_WRECKS, STOP_CAMP, STOP_TOWN, STOP_TRADER,
-       STOP_RANGER, STOP_GARAGE, STOP_COUNT };
+       STOP_RANGER, STOP_GARAGE, STOP_CLINIC, STOP_WAREHOUSE, STOP_CABIN, STOP_REST, STOP_DEPOT, STOP_COUNT };
 
 // something to search or use at a stop
 enum { CT_SHELF, CT_FRIDGE, CT_CRATE, CT_LOCKER, CT_TRUNK, CT_DESK, CT_TOOLBOX, CT_BAG, CT_PUMP, CT_WELL, CT_BED,
@@ -303,6 +303,8 @@ void debug_draw(void);
 
 int  ped_spawn(int kind, Vector3 p, float yaw);
 void ped_damage(int i, float dmg, Vector3 impulse, int attacker, int weapon);
+void car_player_impact(float speed, Vector3 impulse, int attacker);
+bool ped_respawn_rv(int ci);
 void peds_tick(const Input *in, float dt);
 void peds_draw(int pass);
 void camera_update(const Input *in, float dt);
@@ -436,6 +438,8 @@ bool game_load(void);
 bool game_has_save(WorldKind kind);
 void game_delete_save(void);
 void survive_sleep(float hours);
+bool survive_rv_checkpoint(void);
+bool survive_checkpoint_respawn(void);
 void trade_open(int ped);
 void survive_draw(int pass);
 void cont_drop(Vector3 p, int kind);

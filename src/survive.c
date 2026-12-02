@@ -1422,7 +1422,7 @@ static bool cargo_out_of_zone(int ci,int j){
 Vector3 survive_demo_cargo_point(int ci,int cell){return cargo_pick_point(ci,cell);}
 int survive_demo_sort_candidate(int ci,uint64_t excluded){
     if(ci<0||ci>=MAX_CARS||!cars[ci].used)return -1;Slot *inv=car_items(ci);int best=-1;float score=-1;
-    for(int j=0;j<CARGO_SLOTS;j++)if(!(excluded&(UINT64_C(1)<<j))&&inv[j].n&&cargo_out_of_zone(ci,j)&&!cargo_supports_another(ci,j)&&demo_fit_slot(inv[j])>=0){
+    for(int j=0;j<CARGO_SLOTS;j++)if(!(excluded&(UINT64_C(1)<<j))&&inv[j].n&&strcmp(items[inv[j].item].id,"sleeping_bag")&&cargo_out_of_zone(ci,j)&&!cargo_supports_another(ci,j)&&demo_fit_slot(inv[j])>=0){
         float v=(cargo_group(inv[j].item)==3?100:0)+(local_cargo_placed[ci][j]?15:0)+items[inv[j].item].weight;
         if(v>score){score=v;best=j;}
     }return best;
@@ -1582,6 +1582,23 @@ bool trade_sell(int slot)
 
 bool sleeping(void) { return sleep_fade > 0; }
 
+// The bag stays with the actual home RV, so the checkpoint moves with it.
+// Removing the bag or destroying the RV invalidates the checkpoint.
+bool survive_rv_checkpoint(void){
+    int ci=sv.home_car,bag=find_id("sleeping_bag");
+    if(ci<0||ci>=MAX_CARS||!cars[ci].used||cars[ci].model!=CAR_RV||cars[ci].health<=0||bag<0)return false;
+    for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&cargo[j].item==bag)return true;
+    return false;
+}
+bool survive_checkpoint_respawn(void){
+    if(!survive_rv_checkpoint()||!ped_respawn_rv(sv.home_car))return false;
+    placement_cancel();fluid.kind=0;search_ci=loot_ci=-1;
+    sv.food=fmaxf(sv.food,35);sv.water=fmaxf(sv.water,40);sv.rest=fmaxf(sv.rest,45);sv.warmth=fmaxf(sv.warmth,45);
+    sv.bleed=0;sv.sick=fminf(sv.sick,30);sleep_fade=1.5f;
+    hud_big("Recovered at RV sleeping bag",3);
+    return true;
+}
+
 void survive_sleep(float hours)
 {
     Ped *p = &peds[PLAYER];
@@ -1590,7 +1607,9 @@ void survive_sleep(float hours)
     bool bed = false;
     int ci = cont_near(p->pos, 2.5f);
     if (ci >= 0 && conts[ci].kind == CT_BED) bed = true;
-    bool bag = pack_count(find_id("sleeping_bag")) > 0;
+    bool rv_bed=survive_rv_checkpoint()&&ped_rv_inside()==sv.home_car;
+    bool bag = pack_count(find_id("sleeping_bag")) > 0||rv_bed;
+    if(rv_bed)bed=true;
     float quality_k = bed ? 1.0f : tent ? 0.95f : in_car ? 0.75f : bag ? 0.8f : 0.55f;
     float temp = world_temp();
     sv.rest = clampf(sv.rest + 12.5f * hours * quality_k, 0, 100);
@@ -2124,6 +2143,7 @@ void survive_reset(uint32_t seed)
         pack_add(pack,PACK_SLOTS,find_id("water"),1);pack_add(pack,PACK_SLOTS,find_id("beans"),1);pack_add(pack,PACK_SLOTS,find_id("gas_empty"),1);pack_add(pack,PACK_SLOTS,find_id("bandage"),1);
         pack_add(cargo,CARGO_SLOTS,find_id("siphon"),1);
         pack_add(cargo,CARGO_SLOTS,find_id("lighter"),1);
+        pack_add(cargo,CARGO_SLOTS,find_id("sleeping_bag"),1);
     }else{
         for (int i = 0; i < nstart; i++) {int left=pack_add(pack,PACK_SLOTS,start_kit[i].item,start_kit[i].n);if(left)pack_add(cargo,CARGO_SLOTS,start_kit[i].item,left);}
         pack_add(cargo, CARGO_SLOTS, find_id("gas_can"), 1);
