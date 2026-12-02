@@ -1,3 +1,10 @@
+## v2.6.26 — Drive to discoveries, then scavenge
+
+- Persistent roadside parking target, entrance-aware for buildings; samples clear shoulder pull-offs with RV footprint, terrain and vehicle clearance checks.
+- Maintain road speed until approaching the destination, progressively slow for the pull-off, use the existing obstacle/reverse planner, and exit only when nearly stationary.
+- Limit routine rural foot collection to about 24 m around a working RV. Return, load and relocate the RV to another nearby cluster rather than make long repeated walks; disabled vehicle and urgent survival routines remain available.
+- Added parking geometry and approach-speed regression to the existing recovery test; retained the 250 m travel regression and Android release gates.
+
 ## Roadside survival and RV recovery (v2.6.25)
 
 - Vehicle/pedestrian collisions now inflict bounded injury, knockdown and fatigue on the player rather than instantly ending a trip. Repeated hits have a four-second grace period.

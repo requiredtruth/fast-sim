@@ -162,6 +162,7 @@ extern int difficulty;
 extern bool demo_active, want_demo;
 void demo_reset(void);
 void demo_recover(void);
+bool demo_parking_regression(void);
 Input demo_control(void);
 Input demo_nav_walk(Vector3 target);
 bool demo_nav_clear(Vector3 p,float radius);

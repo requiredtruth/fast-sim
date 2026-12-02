@@ -79,6 +79,10 @@ static float depart_until,scout_until,stop_until,depart_road_s;
 // Keep travel meaningful even with a much denser shoulder loot distribution.
 // Urgent survival/repair stops are exempt from this optional-stop spacing.
 static const float rural_loot_spacing=300.f;
+static const float foot_loot_radius=24.f;
+static uint32_t parking_key;
+static double parking_x,parking_z;
+static float parking_deadline;
 static uint32_t walking_key;
 static bool remembered(uint32_t key){if(!key)return false;for(int i=0;i<MEM_LOOT;i++)if(loot_memory[i].key==key&&loot_memory[i].until>game_s)return true;return false;}
 static void remember(uint32_t key,float seconds){if(!key)return;for(int i=0;i<MEM_LOOT;i++)if(loot_memory[i].key==key){loot_memory[i].until=game_s+seconds;return;}int i=mem_loot_next++%MEM_LOOT;loot_memory[i].key=key;loot_memory[i].until=game_s+seconds;}
@@ -101,7 +105,7 @@ void demo_reset(void)
 {
     nav_reset();approach_variant=0;approach_ready=false;start_variant=return_variant=retreat_attempt=load_variant=0;start_attempt_until=game_s+7;return_attempt_until=retreat_until=0;
     memset(loot_memory,0,sizeof loot_memory);memset(area_memory,0,sizeof area_memory);mem_loot_next=mem_area_next=0;
-    in_vehicle_last=departing=scout_blocked=false;depart_until=scout_until=stop_until=0;walking_key=0;
+    parking_key=0;parking_deadline=0;in_vehicle_last=departing=scout_blocked=false;depart_until=scout_until=stop_until=0;walking_key=0;
     road_until = game_s + 7;
     wait_until = 0;
     stuck = reverse_until = 0;recovery_begin=recovery_cooldown=drive_sample_at=0;drive_attempts=0;blocked_car=-1;drive_last_progress=game_s;maneuver_until=0;maneuver_count=0;road_best_s=-1e9f;merge_active=false;memset(bad_turn,0,sizeof bad_turn);bad_turn_next=0;escape_route=false;route_retry_at=0;progress_anchor=-1e9f;
@@ -235,7 +239,7 @@ static Vector3 highway_aim(const Car *car)
 }
 
 static int needed_part(const Car *c){return c->missing_parts&15?E_TIRE:c->battery<=0||c->missing_parts&16?E_BATTERY:c->engine<12||c->missing_parts&32?E_ENGINE:c->missing_parts&64?E_RADIATOR:c->fuel<=0?E_FUEL:-1;}
-static int nearby_supplies(Vector3 from, float max_range)
+static int nearby_supplies(Vector3 from, float max_range,bool vehicle_search)
 {
     float best = max_range;
     int chosen = -1;
@@ -243,7 +247,10 @@ static int nearby_supplies(Vector3 from, float max_range)
         Cont *c = &conts[i];
         if (!c->used || c->kind == CT_TRADER || c->kind == CT_BENCH || remembered(c->key)) continue;
         float range=distance(c->p,from);if(range>=max_range)continue;
-        if(visit_active&&peds[PLAYER].car<0&&recovery_effect<0&&hypot(c->p.x+world_ox-visit_x,c->p.z+world_oz-visit_z)>75)continue;
+        if(visit_active&&!vehicle_search&&peds[PLAYER].car<0&&recovery_effect<0){
+            float limit=world_kind!=WORLD_CITY&&sv.home_car>=0&&cars[sv.home_car].used&&needed_part(&cars[sv.home_car])<0?foot_loot_radius:75.f;
+            if(hypot(c->p.x+world_ox-visit_x,c->p.z+world_oz-visit_z)>limit)continue;
+        }
         int want=recovery_effect>=0?recovery_effect:sv.bleed>.04f?E_BANDAGE:sv.water<55?E_DRINK:peds[PLAYER].health<45?E_HEAL:sv.food<48?E_EAT:-1;
         if(c->kind==CT_PUMP||c->kind==CT_WELL){if(!survive_source_available(i)||(want>=0&&!((want==E_FUEL&&c->kind==CT_PUMP)||(want==E_DRINK&&c->kind==CT_WELL))))continue;}
         else if(survive_demo_loot_score(i,want,peds[PLAYER].car<0)<0)continue;
@@ -296,6 +303,41 @@ static float vehicle_overlap(Vector3 p,float yaw,const Car *car,const WBox *boxe
         float t=fminf(fminf(x,z),fminf(a,b));if(t>0)pen+=t;
     }return pen;
 }
+// Approach a building at its entrance, not the container through its wall.
+static Vector3 parking_access(int ci,Vector3 from){Vector3 q=conts[ci].p,door;bool inside=false;if(world_loot_room(ci,from,&door,&inside))q=door;return q;}
+static bool parking_clear(const Car *car,Vector3 q,Vector3 d){
+    WBox boxes[128];int n=world_obox(q,12,boxes,128);
+    float yaw=atan2f(d.x,d.z);if(vehicle_overlap(q,yaw,car,boxes,n)>.01f||is_water(q.x,q.z))return false;
+    const CarModel *m=&car_models[car->model];float y=ground_y(q.x,q.z);
+    for(int k=-1;k<=1;k+=2){Vector3 t=Vector3Add(q,Vector3Scale(d,k*(m->size.z*.5f+1)));if(is_water(t.x,t.z)||fabsf(ground_y(t.x,t.z)-y)>1.1f)return false;}
+    for(int j=0;j<MAX_CARS;j++)if(cars[j].used&&&cars[j]!=car&&distance(q,cars[j].pos)<.5f*(m->size.z+car_models[cars[j].model].size.z)+1.2f)return false;
+    return true;
+}
+// Sample clear pull-offs on the correct side of the road. Favor proximity to
+// the entrance/loot, but leave room to open doors and walk around the RV.
+static bool plan_parking(const Car *car,Vector3 access,Vector3 *goal){
+    float s=road_s(access),best=1e9f;bool found=false;
+    Vector3 tangent,center=road_at(s,&tangent),side={-tangent.z,0,tangent.x};
+    float off=Vector3DotProduct(Vector3Subtract(access,center),side);float sign=off<0?-1.f:1.f;
+    const float offsets[]={0,-5,5,-10,10,-15,15};
+    const float shoulders[]={5.0f,7.0f,9.0f,12.0f,15.0f,18.0f};
+    for(int a=0;a<7;a++)for(int b=0;b<6;b++){
+        Vector3 d,q=road_at(s+offsets[a],&d);float lateral=sign*shoulders[b];
+        q=Vector3Add(q,(Vector3){-d.z*lateral,0,d.x*lateral});q.y=ground_y(q.x,q.z)+.5f;
+        float walk=distance(q,access);if(walk<3.8f||walk>foot_loot_radius-2.f)continue;
+        float score=walk+fabsf(offsets[a])*.15f+fmaxf(0,shoulders[b]-9.f)*.12f+distance(q,car->pos)*.025f;
+        if(score>=best||!parking_clear(car,q,d))continue;best=score;*goal=q;found=true;
+    }
+    return found;
+}
+static float parking_speed(float remaining){return sqrtf(fmaxf(0,remaining-2.0f)*4.f);}
+bool demo_parking_regression(void){
+    if(sv.home_car<0||world_kind==WORLD_CITY)return false;Car *car=&cars[sv.home_car];
+    for(int i=0;i<8;i++){Vector3 d,q=road_at(road_s(car->pos)+55+i*12,&d);q=Vector3Add(q,(Vector3){-d.z*10,0,d.x*10});Vector3 goal;
+        if(plan_parking(car,q,&goal)&&distance(goal,q)<foot_loot_radius&&distance(car->pos,q)>35.f&&parking_speed(60)>parking_speed(10)&&parking_speed(2)==0)return true;}
+    return false;
+}
+static int parking_container(void){for(int i=0;i<MAX_CONTS;i++)if(conts[i].used&&conts[i].key==parking_key)return i;return -1;}
 static float turn_penalty(Vector3 p,float yaw,float steer,float dir){
     float cost=0;double x=p.x+world_ox,z=p.z+world_oz;
     for(int i=0;i<24;i++)if(bad_turn[i].until>game_s&&hypot(x-bad_turn[i].x,z-bad_turn[i].z)<2.4&&fabsf(angle_delta(yaw,bad_turn[i].yaw))<.65f&&fabsf(steer-bad_turn[i].steer)<.25f&&dir==bad_turn[i].dir)cost+=35;
@@ -375,15 +417,39 @@ static Input drive(Ped *p, Car *car)
         if(clear_departure)departing=false;
     }
     bool urgent=car->fuel<8||sv.water<55||sv.food<48||sv.bleed>.04f||p->health<45;
-    int candidate=(!departing||urgent)&&(urgent||game_s>=road_until)?nearby_supplies(car->pos,urgent?100:70):-1;
-    bool stop=candidate>=0&&(!departing||urgent);
-    // A healthy traveler should not stop at the first loose object after
-    // departure. Once the spacing gate opens, favor useful new stops as before.
-    if(urgent&&sv.home_car==p->car&&game_s>=survival_retry&&(sv.water<55||sv.food<48)){for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&((sv.water<55&&items[cargo[j].item].effect==E_DRINK)||(sv.food<48&&items[cargo[j].item].effect==E_EAT)))stop=true;}
-    if (stop&&maneuver_until<=game_s&&!merge_active) {
-        if (fabsf(car_speed(car)) > 1.8f) { in.held = BTN_JUMP; return in; }
-        in.hit = BTN_ENTER;
-        status = "DEMO  /  STOPPING TO SCAVENGE";
+    bool cargo_stop=false;
+    if(urgent&&sv.home_car==p->car&&game_s>=survival_retry&&(sv.water<55||sv.food<48)){for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&((sv.water<55&&items[cargo[j].item].effect==E_DRINK)||(sv.food<48&&items[cargo[j].item].effect==E_EAT)))cargo_stop=true;}
+    int candidate=parking_key?parking_container():-1;
+    if(candidate<0){parking_key=0;parking_deadline=0;candidate=(!departing||urgent)&&(urgent||game_s>=road_until)?nearby_supplies(car->pos,urgent?100:70,true):-1;}
+    bool approaching=false,stop=cargo_stop;Vector3 park={0};
+    if(candidate>=0&&!cargo_stop){
+        if(world_kind==WORLD_CITY)stop=true;
+        else{
+            Vector3 access=parking_access(candidate,car->pos);
+            if(!parking_key||parking_deadline<=0){
+                if(plan_parking(car,access,&park)){
+                    parking_key=conts[candidate].key;parking_x=park.x+world_ox;parking_z=park.z+world_oz;parking_deadline=game_s+48;
+                    merge_active=false;escape_route=false;route_retry_at=0;maneuver_until=0;drive_last_progress=game_s;stuck=0;
+                }else if(urgent&&distance(car->pos,access)<foot_loot_radius)stop=true;
+                else{remember(conts[candidate].key,60);parking_key=0;parking_deadline=0;}
+            }
+            if(parking_key&&parking_deadline>0){
+                park=(Vector3){(float)(parking_x-world_ox),0,(float)(parking_z-world_oz)};
+                float remaining=distance(car->pos,park),walk=distance(car->pos,access);
+                if(remaining<3.2f&&walk<foot_loot_radius){stop=true;merge_active=false;}
+                else if(game_s>=parking_deadline){
+                    if(walk<foot_loot_radius&&fabsf(car_speed(car))<1.f){stop=true;merge_active=false;}
+                    else{remember(parking_key,90);parking_key=0;parking_deadline=0;}
+                }else approaching=true;
+            }
+        }
+    }
+    if (stop&&(cargo_stop||maneuver_until<=game_s)&&(!merge_active||cargo_stop)) {
+        // Park fully before climbing out; use the service brake on approach.
+        if (fabsf(car_speed(car)) > .55f) { in.held = BTN_JUMP; return in; }
+        parking_key=0;parking_deadline=0;maneuver_until=0;
+        in.held=BTN_JUMP;in.hit = BTN_ENTER;
+        status = "DEMO  /  PARKED NEAR SUPPLIES";
         stops_left = MAX_CONTS;ntried=0;visit_x=car->pos.x+world_ox;visit_z=car->pos.z+world_oz;visit_active=true;
         returning = false;
         walking_to = -1;
@@ -392,13 +458,21 @@ static Input drive(Ped *p, Car *car)
         road_until = game_s + 6;stop_until=game_s+600;walking_key=0;resume_loot=false;sort_budget=CARGO_SLOTS;sort_due=true;care_due=true;failed_load_mask=0;remember_area(car->pos);
         return in;
     }
-    if (!servicing) status = "DEMO  /  TRAVELING";
+    if (!servicing) status = approaching?"DEMO  /  DRIVING TO SUPPLIES":"DEMO  /  TRAVELING";
     Vector3 aim = world_kind == WORLD_CITY ? city_aim(car) : highway_aim(car);
+    if(approaching){
+        merge_active=false;escape_route=false;
+        float delta=road_s(park)-road_s(car->pos);
+        // Stay on the highway until close enough to pull off progressively.
+        if(delta>32.f){Vector3 d;aim=road_at(road_s(car->pos)+fminf(22.f,delta-12.f),&d);aim=Vector3Add(aim,(Vector3){-d.z*1.85f,0,d.x*1.85f});}
+        else aim=park;
+    }
     Vector3 d = Vector3Subtract(aim, car->pos), f = car_fwd(car);
     float err = angle_delta(atan2f(d.x, d.z), atan2f(f.x, f.z));
     float speed = fabsf(car_speed(car));
     float target_speed = (world_kind == WORLD_CITY ? 10.5f : 19.0f) * (1 - fminf(.84f, fabsf(err)*.55f));
     if(merge_active)target_speed=fminf(target_speed,4.0f);
+    if(approaching){float remaining=distance(car->pos,park);target_speed=fminf(target_speed,parking_speed(remaining));if(remaining<32.f)target_speed=fminf(target_speed,5.f);if(fabsf(err)>1.15f)target_speed=0;}
     float signed_speed=car_speed(car);
     float front=drive_clearance(car,0,65,false);
     if(merge_active||fabsf(err)>.35f)front=fminf(front,drive_clearance(car,Clamp(err,-.65f,.65f),12,false));
@@ -432,13 +506,13 @@ static Input drive(Ped *p, Car *car)
     else stuck=fmaxf(0,stuck-DT*2);
     if(game_s>=recovery_cooldown&&(stuck>1.0f||((merge_active||front<7)&&speed<2.5f&&game_s-drive_last_progress>3))){
         stuck=0;float st=0,sg=1,len=0;
-        if(maneuver_count>0&&maneuver_count%3==0){alternate_exit(car);aim=world_kind==WORLD_CITY?city_aim(car):highway_aim(car);}
+        if(!approaching&&maneuver_count>0&&maneuver_count%3==0){alternate_exit(car);aim=world_kind==WORLD_CITY?city_aim(car):highway_aim(car);}
         if(choose_maneuver(car,aim,&st,&sg,&len)){
             maneuver_steer=st;maneuver_direction=sg;maneuver_length=len;maneuver_travel=0;maneuver_pos=maneuver_start=car->pos;Vector3 mf=car_fwd(car);maneuver_start_yaw=atan2f(mf.x,mf.z);maneuver_moved_at=game_s;
             maneuver_until=game_s+fminf(5.5f,1.8f+len/1.2f);maneuver_count++;
             in.mx=st;in.my=sg<0?-.60f:.68f;return in;
         }
-        maneuver_count++;alternate_exit(car);recovery_cooldown=game_s+.8f;
+        maneuver_count++;if(!approaching)alternate_exit(car);recovery_cooldown=game_s+.8f;
         // If every swept path is blocked, wait for traffic or changing scene,
         // never loop identical steering at a standstill.
         route_retry_at=game_s+fminf(4,1+maneuver_count*.25f);in.held=BTN_JUMP;status="DEMO  /  REPLANNING AROUND OBSTACLES";return in;
@@ -1096,11 +1170,11 @@ static Input demo_control_inner(void)
 
     if(!returning&&stop_until>0&&game_s>=stop_until){
         // Finish reachable local loot, not just an arbitrary number of containers.
-        if(recovery_effect<0&&free_hands()>0&&nearby_supplies(p->pos,75)>=0)stop_until=game_s+90;
+        if(recovery_effect<0&&free_hands()>0&&nearby_supplies(p->pos,75,false)>=0)stop_until=game_s+90;
         else{returning=true;walking_to=-1;walking_key=0;}
     }
     if (!returning) {
-        int ci = walking_to>=0&&walking_to<MAX_CONTS&&conts[walking_to].used&&conts[walking_to].key==walking_key&&((conts[walking_to].kind==CT_PUMP||conts[walking_to].kind==CT_WELL)?survive_source_available(walking_to):survive_demo_loot_score(walking_to,recovery_effect,true)>=0)?walking_to:nearby_supplies(p->pos,75);
+        int ci = walking_to>=0&&walking_to<MAX_CONTS&&conts[walking_to].used&&conts[walking_to].key==walking_key&&((conts[walking_to].kind==CT_PUMP||conts[walking_to].kind==CT_WELL)?survive_source_available(walking_to):survive_demo_loot_score(walking_to,recovery_effect,true)>=0)?walking_to:nearby_supplies(p->pos,75,false);
         if (ci >= 0 && stops_left > 0) {
             if (walking_to != ci||walking_key!=conts[ci].key) {
                 walking_to = ci;walking_key=conts[ci].key;
@@ -1138,6 +1212,12 @@ static Input demo_control_inner(void)
                 return in;
             }
             return walk_to(p, target);
+        }
+        // Finish the local cluster, then drive the RV to the next cluster
+        // rather than shuttling cargo back and forth across the landscape.
+        if(visit_active&&world_kind!=WORLD_CITY&&recovery_effect<0&&need_now()<0&&sv.home_car>=0&&cars[sv.home_car].used&&needed_part(&cars[sv.home_car])<0){
+            int remote=nearby_supplies(cars[sv.home_car].pos,75,true);
+            if(remote>=0&&distance(cars[sv.home_car].pos,conts[remote].p)>foot_loot_radius){parking_key=conts[remote].key;parking_deadline=0;}
         }
         returning = true;
     }

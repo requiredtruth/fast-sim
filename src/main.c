@@ -517,6 +517,8 @@ int main(int argc, char **argv)
             demo_active=true;new_game(seed?seed:42);start_play();
             int ci=sv.home_car;Ped *p=&peds[PLAYER];
             if(!survive_rv_checkpoint()){fprintf(stderr,"Missing RV sleeping bag\n");return 2;}
+            if(!demo_parking_regression()){fprintf(stderr,"Roadside parking geometry regression failed\n");return 2;}
+            fprintf(stderr,"Roadside parking geometry regression PASS\n");
             p->health=100;car_player_impact(40,(Vector3){12,5,0},-1);
             if(p->health<=0||p->health>=100||mode==MODE_DEAD){fprintf(stderr,"Impact survival failed\n");return 2;}
             p->health=12;car_player_impact(40,(Vector3){12,5,0},-1);
