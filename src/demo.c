@@ -75,7 +75,10 @@ static struct {double x,z;float until;} area_memory[MEM_AREAS];
 static int mem_loot_next,mem_area_next;
 static bool in_vehicle_last,departing,scout_blocked;
 static double depart_x,depart_z,scout_x,scout_z;
-static float depart_until,scout_until,stop_until;
+static float depart_until,scout_until,stop_until,depart_road_s;
+// Keep travel meaningful even with a much denser shoulder loot distribution.
+// Urgent survival/repair stops are exempt from this optional-stop spacing.
+static const float rural_loot_spacing=300.f;
 static uint32_t walking_key;
 static bool remembered(uint32_t key){if(!key)return false;for(int i=0;i<MEM_LOOT;i++)if(loot_memory[i].key==key&&loot_memory[i].until>game_s)return true;return false;}
 static void remember(uint32_t key,float seconds){if(!key)return;for(int i=0;i<MEM_LOOT;i++)if(loot_memory[i].key==key){loot_memory[i].until=game_s+seconds;return;}int i=mem_loot_next++%MEM_LOOT;loot_memory[i].key=key;loot_memory[i].until=game_s+seconds;}
@@ -366,10 +369,16 @@ static Input drive(Ped *p, Car *car)
         in.hit=BTN_ENTER;return in;
     }
     if (car->fuel < 7 && car_kmh(car) < 1) road_until = 0;
-    if(departing&&game_s>=depart_until&&departure_distance(car->pos)>45)departing=false;
+    if(departing&&game_s>=depart_until){
+        bool clear_departure=world_kind==WORLD_CITY?departure_distance(car->pos)>45.f:
+            road_s(car->pos)-depart_road_s>=rural_loot_spacing;
+        if(clear_departure)departing=false;
+    }
     bool urgent=car->fuel<8||sv.water<55||sv.food<48||sv.bleed>.04f||p->health<45;
     int candidate=(!departing||urgent)&&(urgent||game_s>=road_until)?nearby_supplies(car->pos,urgent?100:70):-1;
     bool stop=candidate>=0&&(!departing||urgent);
+    // A healthy traveler should not stop at the first loose object after
+    // departure. Once the spacing gate opens, favor useful new stops as before.
     if(urgent&&sv.home_car==p->car&&game_s>=survival_retry&&(sv.water<55||sv.food<48)){for(int j=0;j<CARGO_SLOTS;j++)if(cargo[j].n&&((sv.water<55&&items[cargo[j].item].effect==E_DRINK)||(sv.food<48&&items[cargo[j].item].effect==E_EAT)))stop=true;}
     if (stop&&maneuver_until<=game_s&&!merge_active) {
         if (fabsf(car_speed(car)) > 1.8f) { in.held = BTN_JUMP; return in; }
@@ -974,7 +983,7 @@ static Input demo_control_inner(void)
     Ped *p = &peds[PLAYER];
     Car *car = p->car >= 0 && p->state == PS_IN_CAR ? &cars[p->car] : NULL;
     if (car){
-        if(!in_vehicle_last){in_vehicle_last=true;visit_active=false;survival_need=survival_cell=-1;survival_retry=game_s+20;departing=true;depart_x=car->pos.x+world_ox;depart_z=car->pos.z+world_oz;depart_until=game_s+6;road_until=game_s+6;hatch_close_until=0;drive_last_progress=game_s;merge_active=false;escape_route=false;remember_area(car->pos);returning=false;walking_to=-1;walking_key=0;}
+        if(!in_vehicle_last){in_vehicle_last=true;visit_active=false;survival_need=survival_cell=-1;survival_retry=game_s+20;departing=true;depart_x=car->pos.x+world_ox;depart_z=car->pos.z+world_oz;depart_road_s=road_s(car->pos);depart_until=game_s+6;road_until=game_s+6;hatch_close_until=0;drive_last_progress=game_s;merge_active=false;escape_route=false;remember_area(car->pos);returning=false;walking_to=-1;walking_key=0;}
         nav_reset();return_variant=0;return_attempt_until=0;retreat_until=0;return drive(p, car);
     }
     if(in_vehicle_last&&p->state!=PS_EXITING){in_vehicle_last=false;if(stop_until<game_s)stop_until=game_s+65;}

@@ -9,3 +9,5 @@
 - Added CI regression for high-speed impact survival, low-health impact survival, and RV checkpoint preserving cargo and progress. Existing Android cold-launch and build gates remain.
 
 - The starter pickup demonstration no longer drops the only food, water, or medical supply. The physical cargo-loading regression uses a toolkit and still requires exactly one real pickup and placement. Recovery does not drop any held items or restart starter sorting.
+
+- Dense roadside loot no longer causes immediate repeated optional stops: on rural highways the demo travels at least 300 m between optional scavenging stops; urgent water, food, injury, fuel and repair needs still override the spacing. Driving regression retains its original 250 m target and now logs the reason and survival state at each exit.

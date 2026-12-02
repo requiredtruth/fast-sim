@@ -651,7 +651,7 @@ int main(int argc, char **argv)
                     in.my = f > 60 ? 0.8f : 0;
                 }
                 tick(&in);
-                if(trip_test){bool inside=peds[PLAYER].car>=0;if(trip_in&&!inside)trip_exits++;trip_in=inside;}
+                if(trip_test){bool inside=peds[PLAYER].car>=0;if(trip_in&&!inside){trip_exits++;fprintf(stderr,"Trip exit at %.1f m, status=%s hp=%.1f water=%.1f food=%.1f fuel=%.1f\\n",road_s(cars[sv.home_car].pos)-trip_start,demo_status(),peds[PLAYER].health,sv.water,sv.food,cars[sv.home_car].fuel);}trip_in=inside;}
                 if(nav_test){Vector3 p=peds[PLAYER].pos,q=Vector3Transform(p,MatrixInvert(car_matrix(&cars[sv.home_car])));nav_max_side=fmaxf(nav_max_side,fabsf(q.x));if(!demo_nav_clear(p,.30f))nav_bad++;}
                 if(placement_test&&survive_demo_placement_commits()&&placement_test_frames<8){fprintf(stderr,"Placement committed before preview frames\n");return 2;}
             } else { title_camera(DT); world_tick(0); }
